@@ -58,9 +58,10 @@
   ],
   "author": "bypixels",
   "license": "MIT",
-  "packageManager": "pnpm@10.15.1",
+  "packageManager": "pnpm@11.21.0",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=24.0.0",
+    "pnpm": ">=11.0.0"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.91.1",

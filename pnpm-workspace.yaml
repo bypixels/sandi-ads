@@ -1,0 +1,7 @@
+# pnpm 11 no longer reads the "pnpm" field from package.json and requires an
+# explicit build allowlist. This project came from pnpm 10 with no allowlist,
+# so both entries stay false to preserve the previous behaviour (esbuild uses
+# its platform-specific optional dependency, no postinstall needed).
+allowBuilds:
+  esbuild: false
+  protobufjs: false
