@@ -4,7 +4,7 @@ This file contains the project's working instructions.
 
 ## Project Overview
 
-`sandi-ads` (display name "Sandi Ads", formerly website-ops-mcp/seo-mcp-pro) is an MCP server providing 121 tools across 17 modules for Google marketing, website performance, SEO, security, monitoring, accessibility, and Cloudflare integration. Built with TypeScript (strict mode), runs on Node.js 20+ via stdio transport. Includes an optional HTTP dashboard with credential management UI.
+`sandi-ads` (display name "Sandi Ads", formerly website-ops-mcp/seo-mcp-pro) is an MCP server providing 121 tools across 17 modules for Google marketing, website performance, SEO, security, monitoring, accessibility, and Cloudflare integration. Built with TypeScript (strict mode), runs on Node.js 24+ via stdio transport. Includes an optional HTTP dashboard with credential management UI.
 
 ## Build & Development Commands
 
@@ -33,13 +33,13 @@ Note: Build outputs ESM only (not CJS). The `dist/index.js` has a shebang for CL
 
 ### Tool system
 
-Tools are registered in a global `Map<string, ToolDefinition>` via `src/tools/index.ts`. Each module directory (google/, performance/, security/, etc.) exports a `register*Tools()` function and a tools array.
+Tools are registered in a global `Map<string, ToolDefinition>` via `src/tools/index.ts`. Each module directory (google/, performance/, security/, etc.) exports its own tools array; composition happens in `src/tools/index.ts` — no per-module `register*Tools()` wrapper exists (see `docs/adr/0010-no-per-module-register-tools-wrappers.md`).
 
 **9 tool module groups** registered in `registerAllTools()`: monitoring, security, seo-technical, utilities, google (GTM/GA4/GSC/Ads/Business Profile/Indexing), performance (PageSpeed/CrUX/CWV/Lighthouse), reports (site-health/seo-audit/executive-summary/dashboard-overview), accessibility, cloudflare.
 
 **Tool naming**: `{module}_{action}_{target}` — e.g., `gtm_list_containers`, `ga4_run_report`, `security_ssl_analyze`.
 
-**Adding a new tool**: Create handler using `ToolDefinition<TInput, TOutput>` type, add to module's tools array and register function, export from module index. Use `defineTool()` helper from `src/tools/base.ts` which wraps handlers with `logToolExecution()` timing and optional caching via `withCache()`.
+**Adding a new tool**: Create handler using `ToolDefinition<TInput, TOutput>` type, add to the module's tools array, export from module index. Use `defineTool()` helper from `src/tools/base.ts` which wraps handlers with `logToolExecution()` timing and optional caching via `withCache()`.
 
 ### Auth system (`src/auth/`)
 
