@@ -1,6 +1,6 @@
-# CLAUDE.md
+# Agent instructions
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file contains the project's working instructions.
 
 ## Project Overview
 
