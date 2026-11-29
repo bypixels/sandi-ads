@@ -35,7 +35,9 @@ Note: Build outputs ESM only (not CJS). The `dist/index.js` has a shebang for CL
 
 Tools are registered in a global `Map<string, ToolDefinition>` via `src/tools/index.ts`. Each module directory (google/, performance/, security/, etc.) exports its own tools array; composition happens in `src/tools/index.ts` — no per-module `register*Tools()` wrapper exists (see `docs/adr/0010-no-per-module-register-tools-wrappers.md`).
 
-**9 tool module groups** registered in `registerAllTools()`: monitoring, security, seo-technical, utilities, google (GTM/GA4/GSC/Ads/Business Profile/Indexing), performance (PageSpeed/CrUX/CWV/Lighthouse), reports (site-health/seo-audit/executive-summary/dashboard-overview), accessibility, cloudflare.
+**Tool module groups** are composed in `registerAllTools()` in `src/tools/index.ts`. That file is the
+authoritative list — do not duplicate the roster or its count here.
+Check it with `grep -cE '^\s+\.\.\.[a-zA-Z]+Tools,' src/tools/index.ts`.
 
 **Tool naming**: `{module}_{action}_{target}` — e.g., `gtm_list_containers`, `ga4_run_report`, `security_ssl_analyze`.
 
