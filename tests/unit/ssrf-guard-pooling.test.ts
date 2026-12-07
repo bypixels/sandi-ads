@@ -13,9 +13,12 @@ afterEach(() => vi.unstubAllEnvs());
 describe('public connection pooling (S9, S13)', () => {
   it('reuses public sockets and drops them after 5 s idle, so a stale socket never resets', async () => {
     let connections = 0;
+    const sockets = new Set<Socket>();
     // Raw server without a Keep-Alive hint that resets any connection reused after 5.5 s idle.
     const server = createServer((socket: Socket) => {
       connections++;
+      sockets.add(socket);
+      socket.on('close', () => sockets.delete(socket));
       let lastRequest = 0;
       let buffer = '';
       socket.on('error', () => {});
@@ -43,7 +46,9 @@ describe('public connection pooling (S9, S13)', () => {
       expect((await httpClient.get(url)).status).toBe(200);
       expect(connections).toBe(2);
     } finally {
-      server.close();
+      // Close the still-open keep-alive connection so no handle outlives the test.
+      for (const socket of sockets) socket.destroy();
+      await new Promise(resolve => server.close(resolve));
     }
   }, 15000);
 });

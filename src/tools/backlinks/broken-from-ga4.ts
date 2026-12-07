@@ -21,7 +21,21 @@ const DEFAULT_NOT_FOUND_PATTERN = '404|not found|no encontrad';
 const MIN_SUGGESTION_SCORE = 0.3;
 const GA4_ROW_LIMIT = '10000';
 
+/**
+ * GA4 filters use RE2, which has no lookaround and no backreferences. Escaped pairs are consumed
+ * first so a literal such as `\(?=` or `\\1` is not mistaken for one.
+ */
+const RE2_UNSUPPORTED = /\\(?:[1-9]|k<)|\(\?<?[=!]|\\./g;
+
+function usesRe2UnsupportedSyntax(pattern: string): boolean {
+  for (const [match] of pattern.matchAll(RE2_UNSUPPORTED)) {
+    if (/^\\(?:[1-9]|k<)$/.test(match) || match.startsWith('(?')) return true;
+  }
+  return false;
+}
+
 function isValidRegex(pattern: string): boolean {
+  if (usesRe2UnsupportedSyntax(pattern)) return false;
   try {
     new RegExp(pattern, 'i');
     return true;
@@ -34,6 +48,23 @@ function isValidRegex(pattern: string): boolean {
 const HOMEPAGE_ALIAS = /^\/((index|default)(\.[a-z0-9]+)?|home)?\/?$/i;
 
 const BY_VIEWS_DESC = [{ metric: { metricName: 'screenPageViews' }, desc: true }];
+
+/** Path checks in flight at once: fast on big lists, gentle on the site. */
+const CHECK_CONCURRENCY = 5;
+
+/** Map with at most `limit` calls in flight, keeping input order. */
+async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await fn(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
 
 const schema = z.object({
   propertyId: z.string().min(1).describe('GA4 property ID (with or without the "properties/" prefix)'),
@@ -115,7 +146,9 @@ async function checkPath(siteUrl: string, path: string): Promise<Pick<BrokenLink
   const target = sameOriginUrl(siteUrl, path);
   if (!target) return { status: 'unreachable', error: `Path is outside siteUrl and was not requested: ${path}` };
   try {
-    const res = await httpClient.get(target, { maxRedirects: 0, responseType: 'text' });
+    // Only the status line and headers matter: stream the response and drop the body unread.
+    const res = await httpClient.get(target, { maxRedirects: 0, responseType: 'stream' });
+    (res.data as { destroy?: () => void } | undefined)?.destroy?.();
     if (res.status === 404 || res.status === 410) return { status: 'broken' };
     if ([301, 302, 307, 308].includes(res.status)) {
       const location = res.headers.location;
@@ -191,11 +224,13 @@ export const backlinksBrokenFromGa4Tool: ToolDefinition<Input, Output> = {
     const candidates = [...new Set((live.data.rows ?? []).map(r => r.dimensionValues?.[0]?.value ?? ''))]
       .filter(path => path && !HOMEPAGE_ALIAS.test(path) && !brokenPaths.has(path));
 
-    const items: BrokenLinkItem[] = [];
-    for (const entry of ranked) {
-      const check = await checkPath(input.siteUrl, entry.path);
-      items.push({ path: entry.path, ...check, totalViews: entry.totalViews, referrers: entry.referrers, suggestedRedirect: suggest(entry.path, candidates) });
-    }
+    const items: BrokenLinkItem[] = await mapWithConcurrency(ranked, CHECK_CONCURRENCY, async entry => ({
+      path: entry.path,
+      ...(await checkPath(input.siteUrl, entry.path)),
+      totalViews: entry.totalViews,
+      referrers: entry.referrers,
+      suggestedRedirect: suggest(entry.path, candidates),
+    }));
 
     const summary: Record<LinkStatus, number> = { broken: 0, redirected: 0, live: 0, unknown: 0, unreachable: 0 };
     for (const item of items) summary[item.status]++;

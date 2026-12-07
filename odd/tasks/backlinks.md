@@ -21,6 +21,9 @@ drafts in the dashboard inbox with human approval. Never sends, never exchanges 
 - S10. One GA4 `runReport` over `${days}daysAgo..today` with dimensions `pagePath`, `pageTitle`, `pageReferrer`, metric `screenPageViews`, filtered by `pageTitle` matching the pattern. Rows whose referrer is empty or on the site's own host (ignoring a leading `www.`) are dropped; the rest are grouped per `pagePath` with each referrer URL and its views, sorted by total views, cut to `limit`. Both GA4 reports are ordered by `screenPageViews` descending so the 10000-row cap drops the least visited rows.
 - S11. Each broken path is requested once on `siteUrl` without following redirects: 404/410 -> `broken`; 301/302/307/308 -> `redirected` with `location`; 2xx -> `live`; anything else -> `unknown`; a request error (including the SSRF block) -> `unreachable` with the error message. Referrer sites are never requested. A GA4 path that does not resolve to `siteUrl`'s own origin (protocol-relative `//host`, absolute URLs, backslashes) is never requested and is reported `unreachable` with an `outside siteUrl` error (GA4 paths can be spoofed).
 - S12. A second GA4 report lists live pages (same window, titles not matching the pattern). For each item the suggestion is the live page with the highest path-token similarity (Jaccard over lowercase tokens split on `/ - _ .`), only if the score is at least 0.3; never the homepage (`/` or `/index.*`, `/default.*`, `/home`) (S4), never another broken path; otherwise `null`.
+- S14. Each path check reads only the status line and headers: the response body is never downloaded, so a slow or endless body cannot stall the tool.
+- S15. Path checks run with bounded concurrency (at most 5 in flight); output order stays the ranked order.
+- S16. `notFoundTitlePattern` constructs GA4's RE2 engine rejects (lookahead/lookbehind `(?=`, `(?!`, `(?<=`, `(?<!`, backreferences `\1`-`\9`, `\k<name>`) are rejected before any GA4 call with the same validation error.
 - S13. Output: `{ siteUrl, days, items: [{ path, status, location?, error?, totalViews, referrers: [{ url, views }], suggestedRedirect: { path, score } | null }], summary: { broken, redirected, live, unknown, unreachable } }`. The tool is read-only (not mutating) and registered.
 
 ## Tasks (proposed order; each is one reviewable work-unit commit)
@@ -28,6 +31,7 @@ drafts in the dashboard inbox with human approval. Never sends, never exchanges 
 | ID | Specs | What | Risk | Status | Commit |
 |---|---|---|---|---|---|
 | T1 | S1, S4, S8-S13 | `backlinks_broken_from_ga4`: GA4 report of 404 pages (per-site title/path pattern) with external `pageReferrer`; verify each with `seo_redirect_check`; propose a 301 map to the closest page, never the homepage | none | done (verify PASS after fixes; native review not due) | 3389573 |
+| T1b | S14-S16 | Review follow-up for T1: headers-only checks, concurrency 5, RE2-compatible pattern check, missing 3xx/GA4-error tests, pooling test closes its sockets | none | done (verify PASS) | see git log |
 | T2 | S1, S6 | GSC "Links" CSV import (dashboard upload) into a new Postgres `backlinks` table; tool `backlinks_check_targets` flags linked targets that 404 | item 1 (new table + migration) | pending | |
 | T3 | S2, S8 | Brave Search client + `search_web` tool (API key in the credential store, rate limited); `mentions_find_unlinked` searches `"brand" -site:domain`, fetches each result and reports mentions without a link | item 2 (new credential) | pending | |
 | T4 | — | `geo_find_listicle_targets`: compose `geo_query_ai_search` citations into pages that list 2+ competitors but not the brand, ranked by how often AI cites them | none | pending | |
@@ -43,6 +47,8 @@ fall short), 10-13 (human work), 14 (S7).
 - L1 (user, verbatim): "Analiza para el proyecto 83 God-Mode SEO Backlink Tips to Automate with Claude in 2027 [...]" (article pasted from x.com).
 - L2 (user, verbatim): "Prosigue con un plan adecuado para el buen funcionamiento"
 - L3 (user decisions): see S1-S3.
+- L8 (evidence): T1b verifier PASS; follow-up: RE2 check skips escaped pairs so `\(?=` and `\\1` stay valid.
+- L7 (user, verbatim): "si" — approving the short commit for the T1 review advisories (R3-serial-full-body, R3-regex-dialect, R3-coverage-redirect-no-location, R3-pooling-test-wallclock).
 - L6 (evidence): re-verification PASS (S1, S4, S8-S13). N1: refinements hid field types/defaults from the MCP schema, so the regex check moved into the handler.
 - L5 (evidence): T1 verifier FAIL: B1 GA4 path `//evil/x` sent the check to another host (false `live`); B2 regex `(` accepted. Advisories: `/index.html` suggested as target, a test made a real request to example.com, 10000-row cap without ordering.
 - L4 (user, verbatim): "Avanza" — approving "el commit corto del punto 1 y luego T1 del plan de backlinks".

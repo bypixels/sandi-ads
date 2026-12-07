@@ -33,11 +33,32 @@ const pagesReport = (pages: string[]) => ({
 let server: Server;
 let siteUrl: string;
 const requested: string[] = [];
+let inFlight = 0;
+let maxInFlight = 0;
 
 beforeAll(async () => {
   server = createServer((req, res) => {
     requested.push(req.url ?? '');
-    if (req.url === '/moved-guide') {
+    const redirect = req.url?.match(/^\/found-(30[1278])$/);
+    if (redirect) {
+      res.writeHead(Number(redirect[1]), { Location: `/target-${redirect[1]}` });
+    } else if (req.url === '/redirect-no-location') {
+      res.writeHead(301);
+    } else if (req.url === '/endless') {
+      // Headers plus a first chunk, then the body never ends.
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.write('<html>'.padEnd(64 * 1024, ' '));
+      return;
+    } else if (req.url?.startsWith('/slow/')) {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      setTimeout(() => {
+        inFlight--;
+        res.writeHead(404);
+        res.end();
+      }, 150);
+      return;
+    } else if (req.url === '/moved-guide') {
       res.writeHead(301, { Location: '/new-guide' });
     } else if (req.url === '/gone-guide') {
       res.writeHead(410);
@@ -53,7 +74,10 @@ beforeAll(async () => {
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   siteUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
-afterAll(() => new Promise<void>(resolve => server.close(() => resolve())));
+afterAll(() => new Promise<void>(resolve => {
+  server.closeAllConnections();
+  server.close(() => resolve());
+}));
 beforeEach(() => {
   // The test site runs on loopback; allow it explicitly (the guard itself is covered in ssrf-guard tests).
   vi.stubEnv('ALLOW_PRIVATE_URLS', 'true');
@@ -62,6 +86,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   runReport.mockReset();
   requested.length = 0;
+  maxInFlight = 0;
 });
 
 const run = (input: Record<string, unknown>) =>
@@ -231,6 +256,62 @@ describe('backlinks_broken_from_ga4', () => {
     expect(json.properties.siteUrl.type).toBe('string');
     expect(json.properties.notFoundTitlePattern).toMatchObject({ type: 'string', default: '404|not found|no encontrad' });
     expect(json.properties.days).toMatchObject({ type: 'integer', default: 90 });
+  });
+
+  it.each(['302', '307', '308'])('maps %s to redirected with its location (S11)', async code => {
+    runReport.mockResolvedValueOnce(report([[`/found-${code}`, '404', 'https://a.example/', 1]])).mockResolvedValueOnce(pagesReport([]));
+    expect((await run({})).items[0]).toMatchObject({ status: 'redirected', location: `/target-${code}` });
+  });
+
+  it('omits location for a redirect without a Location header (S11)', async () => {
+    runReport.mockResolvedValueOnce(report([['/redirect-no-location', '404', 'https://a.example/', 1]])).mockResolvedValueOnce(pagesReport([]));
+    const item = (await run({})).items[0];
+    expect(item.status).toBe('redirected');
+    expect(item).not.toHaveProperty('location');
+  });
+
+  it('propagates a GA4 failure as a tool error without checking any path (S10)', async () => {
+    runReport.mockRejectedValueOnce(new Error('GA4 quota exceeded'));
+    await expect(run({})).rejects.toThrow('GA4 quota exceeded');
+    expect(requested).toEqual([]);
+  });
+
+  it('reads only headers, so an endless body does not stall the check (S14)', async () => {
+    runReport.mockResolvedValueOnce(report([['/endless', '404', 'https://a.example/', 1]])).mockResolvedValueOnce(pagesReport([]));
+    expect((await run({})).items[0].status).toBe('live');
+  }, 3000);
+
+  it('checks at most 5 paths at a time and keeps the ranked order (S15)', async () => {
+    const rows: Row[] = Array.from({ length: 10 }, (_, i) => [`/slow/${i}`, '404', 'https://a.example/', 100 - i]);
+    runReport.mockResolvedValueOnce(report(rows)).mockResolvedValueOnce(pagesReport([]));
+    const out = await run({});
+    expect(maxInFlight).toBe(5);
+    expect(out.items.map(i => i.path)).toEqual(rows.map(r => r[0]));
+    expect(out.summary.broken).toBe(10);
+  });
+
+  it.each(['(?=404)', '(?!x)404', '(?<=a)404', '(?<!a)404', '(a)\\1', '(?<n>a)\\k<n>'])(
+    'rejects RE2-unsupported pattern %s before any GA4 call (S16)', async pattern => {
+      await expect(run({ notFoundTitlePattern: pattern })).rejects.toThrow('notFoundTitlePattern must be a valid regular expression');
+      expect(runReport).not.toHaveBeenCalled();
+    });
+
+  it.each(['\\d+', '\\(404\\)', '[?!]', 'a|b', '(?:404)', '(?i:404)', '\\(?=', '\\\\1'])(
+    'accepts RE2-valid pattern %s, including escaped look-alikes (S16)', async pattern => {
+      runReport.mockResolvedValueOnce(report([])).mockResolvedValueOnce(pagesReport([]));
+      await expect(run({ notFoundTitlePattern: pattern })).resolves.toMatchObject({ items: [] });
+    });
+
+  it('keeps the ranked order when checks mix outside-origin and slow paths (S11, S15)', async () => {
+    const rows: Row[] = [['/slow/a', '404', 'https://a.example/', 9], ['//evil.example/x', '404', 'https://a.example/', 8], ['/slow/b', '404', 'https://a.example/', 7]];
+    runReport.mockResolvedValueOnce(report(rows)).mockResolvedValueOnce(pagesReport([]));
+    expect((await run({})).items.map(i => [i.path, i.status]))
+      .toEqual([['/slow/a', 'broken'], ['//evil.example/x', 'unreachable'], ['/slow/b', 'broken']]);
+  });
+
+  it('still accepts ordinary GA4 patterns such as escapes and groups (S16)', async () => {
+    runReport.mockResolvedValueOnce(report([])).mockResolvedValueOnce(pagesReport([]));
+    await expect(run({ notFoundTitlePattern: '(404|not found)\\s*-\\s*Site' })).resolves.toMatchObject({ items: [] });
   });
 
   it('is registered and read-only (S13)', () => {
