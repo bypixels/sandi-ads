@@ -60,6 +60,14 @@ drafts in the dashboard inbox with human approval. Never sends, never exchanges 
 - S37. Classification per visited page (2xx HTML): the visible text (scripts and styles removed), compared case- and accent-insensitively, contains the brand -> `mentions`; any `<a href>` to the site's host (ignoring `www.`) -> `links`. Mention without link -> `unlinked` (with a snippet of at most 200 characters around the first mention); mention with link -> `linked`; no mention -> `no-mention` (search false positive). Non-2xx -> `unreachable` with `HTTP <code>`; robots.txt -> `not-checked`; request errors -> `unreachable`.
 - S38. Output `{ siteId, query, searched, unlinked: [{ url, title, snippet }], counts: { unlinked, linked, noMention, notChecked, unreachable, redirectsToSite } }`. Stateless (nothing stored; recording outreach is T5/T6). Registered and non-mutating.
 
+### T5 detail: link log
+
+- S43. Article rules (verbatim): "Log the source page, destination, anchor text, date and link type." "Count recovered links separately from new ones, and count the number of linking sites as well as total links." "Track unlinked mentions too, since they matter for AI search."
+- S44. Migration `drizzle/0009_link_log.sql` adds table `link_log` only: `id uuid pk`, `site_id uuid NOT NULL REFERENCES sites(id) ON DELETE CASCADE`, `source_url text NOT NULL`, `target_url text` (NULL for an unlinked mention), `anchor text`, `kind text NOT NULL CHECK (kind IN ('recovered','new','mention'))`, `rel text`, `tactic text NOT NULL DEFAULT 'other' CHECK (tactic IN ('broken-link','unlinked-mention','listicle','resource-page','outreach','other'))`, `acquired_on date NOT NULL DEFAULT current_date`, `notes text`, `created_at`/`updated_at timestamptz NOT NULL DEFAULT now()`, unique per `(site_id, source_url, coalesce(target_url, ''))`.
+- S45. `backlinks_log_link` input: `siteId` (pinned-site rule; site must exist), `sourceUrl` (absolute http(s), not on the site's host or subdomains), `kind` (`recovered|new|mention`), `targetUrl` (absolute http(s) on the site's host ignoring `www.`; required for `recovered`/`new`, forbidden for `mention`), `anchor` (<= 300), `rel` (<= 100), `tactic` (default `other`), `acquiredOn` (real calendar `YYYY-MM-DD`, not in the future; default today), `notes` (<= 500). URLs are stored normalised (no `#fragment`, no credentials). Logging the same source/target again updates the entry instead of duplicating it: kind and date are replaced, while anchor, rel, tactic and notes are only replaced when given (omitted ones keep their stored values). A date is "in the future" only if it is still future in UTC+14 (latest time zone), so a UTC server never rejects a user's today. Output: the stored entry and whether it was `created` or `updated`. Never fetches anything.
+- S46. `backlinks_link_report` input: `siteId`, optional `from`/`to` dates (inclusive, on `acquired_on`), `limit` (1-500, default 50). Output: `totals` per kind with `links` and `linkingSites` (distinct source hosts ignoring `www.`), `byTactic` counts, `byMonth` (`YYYY-MM` -> counts per kind), and the latest `entries` (newest `acquired_on` first). Read-only.
+- S47. Both tools are registered and non-mutating (they only touch local data). A dashboard view is a separate follow-up (T5b).
+
 ## Tasks (proposed order; each is one reviewable work-unit commit)
 
 | ID | Specs | What | Risk | Status | Commit |
@@ -73,7 +81,7 @@ drafts in the dashboard inbox with human approval. Never sends, never exchanges 
 | T3a | S2, S8, S32-S34 | Brave credential + rate limit + `search_web` | item 2 (new credential) | done (verify PASS) | see git log |
 | T3b | S2, S8, S32, S35-S38 | `mentions_find_unlinked` (reuses the polite fetch of `backlinks_verify`, extracted to `polite-fetch.ts`) | item 2 (fetches third-party pages) | done (verify FAIL B1, B2 -> fixed -> PASS) | see git log |
 | T4 | — | `geo_find_listicle_targets`: compose `geo_query_ai_search` citations into pages that list 2+ competitors but not the brand, ranked by how often AI cites them | none | parked: branch t4-listicles (3f8026c, local), depends on Perplexity (subscription) | 3f8026c (branch) |
-| T5 | S6 | `link_log` table + dashboard view: source, destination, anchor, date, type, recovered vs new, unlinked mentions | item 1 (migration) | pending | |
+| T5 | S6, S43-S47 | `link_log` table + dashboard view: source, destination, anchor, date, type, recovered vs new, unlinked mentions | item 1 (migration) | done (verify PASS) | see git log |
 | T6 | S3, S5 | Outreach drafts (kind `outreach`) in the existing drafts inbox: under 100 words, names the exact paragraph and the offered URL; approval required, never sent | none | pending | |
 | T7 | — | Weekly scheduled check running T1 + T3, creating signals and drafts for review | item 4 (scheduler) | pending | |
 
@@ -86,6 +94,8 @@ fall short), 10-13 (human work), 14 (S7).
 - L2 (user, verbatim): "Prosigue con un plan adecuado para el buen funcionamiento"
 - L3 (user decisions): see S1-S3.
 - L27 (user, verbatim): "Pasa directo al t4" — T3b review follow-ups deferred.
+- L30 (evidence): T5 verifier PASS (break-tests B1-B10 RED). Applied: A1 year 0 rejected by validation, A2 omitted optional fields kept on re-log, A4 future = future in UTC+14; added inclusive-bound, concurrency, host and single-day tests. Open: A3 www./trailing-dot/trailing-slash variants of one URL are separate entries.
+- L29 (user, verbatim): "Continua con t5". Scope: MCP tools + table now; dashboard view split to T5b.
 - L28 (user, verbatim): "Omitamos de momento cualquier api de suscripción" — T4 (Perplexity) parked on local branch t4-listicles (3f8026c), not merged; its spec S39-S42 lives on that branch. Next steps T5-T7 use no subscription API.
 - L26 (evidence): T3b re-verify PASS (2 MB page 439 ms; verify differential identical). Added deep-nesting and block-boundary tests; each page parsed once for text and links. Open: deeply nested pages slow in the HTML parser itself (pre-existing), Mi<br>Marca treated as two blocks by design, text/plain treated as HTML.
 - L25 (evidence): T3b re-verify: B1 fixed, verify differential identical (trailing-dot cases improved); new blocker B2 caused by the fix: cheerio .after() per block element was quadratic (500k <br>, 2 MB: 113 s). Fixed with a single-pass, stack-based text walk over <body> (same page: 0.5 s). Added tests: linear-time page, no marker leak in snippets, digit boundaries (3M), noscript/template ignored, title-only is not a mention.

@@ -8,10 +8,15 @@ import { backlinksImportGscCsvTool } from './import-gsc.js';
 import { backlinksVerifyTool } from './verify.js';
 import { backlinksListTool } from './list.js';
 import { mentionsFindUnlinkedTool } from './mentions.js';
+import { backlinksLogLinkTool, backlinksLinkReportTool } from './link-log.js';
 
-export { backlinksBrokenFromGa4Tool, backlinksImportGscCsvTool, backlinksVerifyTool, backlinksListTool, mentionsFindUnlinkedTool };
+export {
+  backlinksBrokenFromGa4Tool, backlinksImportGscCsvTool, backlinksVerifyTool, backlinksListTool, mentionsFindUnlinkedTool,
+  backlinksLogLinkTool, backlinksLinkReportTool,
+};
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const backlinksTools: ToolDefinition<any, any>[] = [
   backlinksBrokenFromGa4Tool, backlinksImportGscCsvTool, backlinksVerifyTool, backlinksListTool, mentionsFindUnlinkedTool,
+  backlinksLogLinkTool, backlinksLinkReportTool,
 ];
