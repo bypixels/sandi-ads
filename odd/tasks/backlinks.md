@@ -68,6 +68,13 @@ drafts in the dashboard inbox with human approval. Never sends, never exchanges 
 - S46. `backlinks_link_report` input: `siteId`, optional `from`/`to` dates (inclusive, on `acquired_on`), `limit` (1-500, default 50). Output: `totals` per kind with `links` and `linkingSites` (distinct source hosts ignoring `www.`), `byTactic` counts, `byMonth` (`YYYY-MM` -> counts per kind), and the latest `entries` (newest `acquired_on` first). Read-only.
 - S47. Both tools are registered and non-mutating (they only touch local data). A dashboard view is a separate follow-up (T5b).
 
+### T6 detail: outreach drafts
+
+- S48. Drafts are built from fixed templates, never from an AI provider (user: "Omitamos de momento cualquier api de suscripción"). Article rules (verbatim): "Keep it under 100 words. Say what's wrong or missing, where it is, and what you're offering." "Lead with what their readers get, not what you want." "Keep everything as drafts in your own email account and read each one before it goes." Nothing is ever sent.
+- S49. `outreach_draft_pitch` input: `siteId` (pinned-site rule; site must exist), `kind` (`broken-link` | `unlinked-mention`), `pageUrl` (their page: absolute http(s), not on the site's host or subdomains), `targetUrl` (the site's page to suggest: http(s) on the site's host ignoring `www.`; default the site's primary URL), `brokenUrl` (required for `broken-link`, forbidden otherwise: the dead page of the site they link to, on the site's host), `snippet` (optional, <= 300 chars, the paragraph where they mention the brand: stored as reference only, never put into the email body), `contactName` (optional, <= 60 chars, single line), `language` (`es` | `en`, default `es`). URLs at most 2,048 chars, stored without `#fragment` or credentials.
+- S50. The draft goes into the existing drafts inbox: `agentId` `outreach`, `draftType` `outreach_email`, status `pending_review`, `title` = subject, `content` `{ kind, language, subject, body, pageUrl, targetUrl, brokenUrl?, snippet?, wordCount }`, `sourceRef` `{ kind, pageUrl }`. The body says what is wrong or missing, where (`pageUrl`, and `brokenUrl` for broken links), what is offered (`targetUrl`), leads with the readers' benefit, greets `contactName` when given, signs with the site name, and has fewer than 100 words. If a draft for the same `pageUrl` and `kind` is still `pending_review` or `revised`, it is returned instead of creating a duplicate (`created: false`); the lookup runs in SQL so no open draft is missed. Unlinked-mention pitches lead with the readers' benefit and state that the link is missing.
+- S51. The dashboard shows `outreach_email` drafts: kind, their page, the broken URL, the suggested page, the snippet as reference text (escaped), an editable subject and body with a live word counter (warning at 100 words or more), and saves edits through the existing draft update endpoint. The tool is registered and non-mutating (local data only).
+
 ## Tasks (proposed order; each is one reviewable work-unit commit)
 
 | ID | Specs | What | Risk | Status | Commit |
@@ -82,7 +89,7 @@ drafts in the dashboard inbox with human approval. Never sends, never exchanges 
 | T3b | S2, S8, S32, S35-S38 | `mentions_find_unlinked` (reuses the polite fetch of `backlinks_verify`, extracted to `polite-fetch.ts`) | item 2 (fetches third-party pages) | done (verify FAIL B1, B2 -> fixed -> PASS) | see git log |
 | T4 | — | `geo_find_listicle_targets`: compose `geo_query_ai_search` citations into pages that list 2+ competitors but not the brand, ranked by how often AI cites them | none | parked: branch t4-listicles (3f8026c, local), depends on Perplexity (subscription) | 3f8026c (branch) |
 | T5 | S6, S43-S47 | `link_log` table + dashboard view: source, destination, anchor, date, type, recovered vs new, unlinked mentions | item 1 (migration) | done (verify PASS) | see git log |
-| T6 | S3, S5 | Outreach drafts (kind `outreach`) in the existing drafts inbox: under 100 words, names the exact paragraph and the offered URL; approval required, never sent | none | pending | |
+| T6 | S3, S5, S48-S51 | Outreach drafts (kind `outreach`) in the existing drafts inbox: under 100 words, names the exact paragraph and the offered URL; approval required, never sent | none | done (verify FAIL B1 wording -> fixed -> PASS) | see git log |
 | T7 | — | Weekly scheduled check running T1 + T3, creating signals and drafts for review | item 4 (scheduler) | pending | |
 
 Out of scope: tactics 6/7 on competitor backlinks (need a paid source; revisit DataForSEO if T1-T2
@@ -94,6 +101,8 @@ fall short), 10-13 (human work), 14 (S7).
 - L2 (user, verbatim): "Prosigue con un plan adecuado para el buen funcionamiento"
 - L3 (user decisions): see S1-S3.
 - L27 (user, verbatim): "Pasa directo al t4" — T3b review follow-ups deferred.
+- L33 (evidence): T6 verifier FAIL B1 (unlinked-mention templates did not lead with readers or say the link is missing) -> fixed -> PASS. Dedupe moved into SQL (draftsRepo.findOpenByContent; 511-draft integration test). Open: concurrent calls can both create a draft (no DB uniqueness); API save has no server-side word check; save-path wiring and live counter untested.
+- L32 (user, verbatim): "Continuar con t6". Templates instead of an AI provider (subscription APIs skipped).
 - L31 (evidence): T5 native review approved (review-4833d01b7572e8d4). Follow-up: re-log without a date keeps the stored date (R3-relog-date-reset), URLs capped at 2048 chars (R4 index row size), notes keep line breaks.
 - L30 (evidence): T5 verifier PASS (break-tests B1-B10 RED). Applied: A1 year 0 rejected by validation, A2 omitted optional fields kept on re-log, A4 future = future in UTC+14; added inclusive-bound, concurrency, host and single-day tests. Open: A3 www./trailing-dot/trailing-slash variants of one URL are separate entries.
 - L29 (user, verbatim): "Continua con t5". Scope: MCP tools + table now; dashboard view split to T5b.

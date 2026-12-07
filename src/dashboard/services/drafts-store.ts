@@ -19,7 +19,7 @@
  * filters by status).
  */
 
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { getDb } from '../../db/index.js';
 import { drafts, type DraftRow } from '../../db/schema.js';
 import { createServiceLogger } from '../../utils/logger.js';
@@ -37,7 +37,7 @@ export const DRAFT_STATUSES = [
 export type DraftStatus = typeof DRAFT_STATUSES[number];
 
 /** Closed set of agents that can own a draft. Add as new producers ship. */
-export const DRAFT_AGENT_IDS = ['writer', 'social-x', 'social-linkedin', 'social-hn', 'reddit', 'coding'] as const;
+export const DRAFT_AGENT_IDS = ['writer', 'social-x', 'social-linkedin', 'social-hn', 'reddit', 'coding', 'outreach'] as const;
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 export type DraftAgentId = typeof DRAFT_AGENT_IDS[number];
 
@@ -153,6 +153,26 @@ export class DraftsRepo {
       .orderBy(desc(drafts.createdAt))
       .limit(limit);
     return rows.map(rowToDraft);
+  }
+
+  /**
+   * The newest still-open draft (pending_review or revised) of an agent whose content matches every
+   * given top-level string field. Filters in SQL, so it never misses rows behind a list limit.
+   */
+  async findOpenByContent(siteId: string, agentId: string, match: Record<string, string>): Promise<Draft | null> {
+    const contentMatches = Object.entries(match).map(([key, value]) => sql`${drafts.content}->>${key} = ${value}`);
+    const rows = await getDb()
+      .select()
+      .from(drafts)
+      .where(and(
+        eq(drafts.siteId, siteId),
+        eq(drafts.agentId, agentId),
+        inArray(drafts.status, ['pending_review', 'revised']),
+        ...contentMatches,
+      ))
+      .orderBy(desc(drafts.createdAt))
+      .limit(1);
+    return rows[0] ? rowToDraft(rows[0]) : null;
   }
 
   /**

@@ -9043,6 +9043,8 @@
         if (content.subreddit) bodyHtml += '<div class="cc-muted-sm">Subreddit: <strong>r/' + esc(content.subreddit) + '</strong></div>';
         if (content.threadUrl) bodyHtml += '<div class="cc-muted-sm">Thread: <a href="' + esc(content.threadUrl) + '" target="_blank" rel="noopener">' + esc(content.threadUrl) + '</a></div>';
         bodyHtml += '<div><div class="cc-draft-label">Reply body (Reddit markdown)</div><textarea id="ccDraftRedditBody" rows="12"' + dis + '>' + esc(content.body || '') + '</textarea></div>';
+      } else if (d.draftType === 'outreach_email') {
+        bodyHtml += ccOutreachBodyHtml(d, dis);
       } else if (d.draftType === 'video_brief') {
         const shots = Array.isArray(content.shotList) ? content.shotList : [];
         const onScreen = Array.isArray(content.onScreenText) ? content.onScreenText : [];
@@ -9240,13 +9242,72 @@
       if (e.target === ccDraftModal) ccCloseDraftModal();
     });
 
+    // --- outreach drafts (begin)
+    // outreach_email drafts (backlinks plan T6): template pitches under 100 words. Stored URLs are
+    // only rendered as links when they are http(s); the snippet is third-party text shown escaped.
+    function ccWordCount(text) {
+      return String(text || '').split(/\s+/).filter(Boolean).length;
+    }
+
+    function ccOutreachLink(url) {
+      const value = String(url || '');
+      return /^https?:\/\//i.test(value)
+        ? '<a href="' + esc(value) + '" target="_blank" rel="noopener noreferrer">' + esc(value) + '</a>'
+        : esc(value);
+    }
+
+    function ccOutreachBodyHtml(d, dis) {
+      const c = d.content || {};
+      const kindLabel = c.kind === 'broken-link' ? 'Enlace roto en su página' : 'Mención sin enlace';
+      const words = ccWordCount(c.body);
+      let out = '<div class="cc-muted-sm">Tipo: <strong>' + esc(kindLabel) + '</strong> · Idioma: ' + esc(c.language || 'es') + '</div>';
+      out += '<div class="cc-muted-sm">Su página: ' + ccOutreachLink(c.pageUrl) + '</div>';
+      if (c.brokenUrl) out += '<div class="cc-muted-sm">Enlace roto: ' + ccOutreachLink(c.brokenUrl) + '</div>';
+      out += '<div class="cc-muted-sm">Página sugerida: ' + ccOutreachLink(c.targetUrl) + '</div>';
+      if (c.snippet) out += '<div><div class="cc-draft-label">Párrafo donde te mencionan (referencia, texto de terceros)</div><blockquote class="cc-muted-sm">' + esc(c.snippet) + '</blockquote></div>';
+      out += '<div><div class="cc-draft-label">Asunto</div><input class="cc-draft-input" id="ccOutreachSubject" value="' + esc(c.subject || d.title || '') + '"' + dis + ' /></div>';
+      out += '<div><div class="cc-draft-label">Cuerpo (menos de 100 palabras; se envía desde tu propio correo)</div><textarea id="ccOutreachBody" rows="12"' + dis + '>' + esc(c.body || '') + '</textarea></div>';
+      out += '<div class="cc-tweet-meta' + (words >= 100 ? ' over' : '') + '" id="ccOutreachWords"><span>Palabras</span><span>' + words + ' / 99</span></div>';
+      return out;
+    }
+
+    function ccOutreachCanSave(body) {
+      return ccWordCount(body) < 100;
+    }
+
+    function ccOutreachPatch(d, values) {
+      const subject = String(values.subject || '').trim() || d.title;
+      const body = String(values.body || '');
+      return { title: subject, content: { ...d.content, subject, body, wordCount: ccWordCount(body) } };
+    }
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('input', (event) => {
+        if (!event.target || event.target.id !== 'ccOutreachBody') return;
+        const counter = document.getElementById('ccOutreachWords');
+        if (!counter) return;
+        const words = ccWordCount(event.target.value);
+        counter.classList.toggle('over', words >= 100);
+        counter.lastElementChild.textContent = words + ' / 99';
+      });
+    }
+    // --- outreach drafts (end)
+
     async function ccSaveDraftEdits(d) {
       const isArticle = d.draftType === 'article';
       const isTweetLike = d.draftType === 'tweet' || d.draftType === 'thread';
       const isLinkedIn = d.draftType === 'linkedin_post';
       const isHnComment = d.draftType === 'hn_comment';
       let patch = {};
-      if (isArticle) {
+      if (d.draftType === 'outreach_email') {
+        const subjectEl = document.getElementById('ccOutreachSubject');
+        const bodyEl = document.getElementById('ccOutreachBody');
+        if (!ccOutreachCanSave(bodyEl.value)) {
+          ccDraftStatusEl.textContent = 'El correo tiene 100 palabras o más — recortalo antes de guardar.';
+          return;
+        }
+        patch = ccOutreachPatch(d, { subject: subjectEl.value, body: bodyEl.value });
+      } else if (isArticle) {
         const titleEl = document.getElementById('ccDraftTitle');
         const metaEl = document.getElementById('ccDraftMetaDesc');
         const slugEl = document.getElementById('ccDraftSlug');
