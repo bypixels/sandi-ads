@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { LookupAddress } from 'node:dns';
@@ -11,10 +11,12 @@ const BLOCKED = 'Blocked request to private or internal address';
 let server: Server;
 let port: number;
 let hits = 0;
+const clientPorts: number[] = [];
 
 beforeAll(async () => {
-  server = createServer((_req, res) => {
+  server = createServer((req, res) => {
     hits++;
+    clientPorts.push(req.socket.remotePort ?? -1);
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('ok');
   });
@@ -22,9 +24,14 @@ beforeAll(async () => {
   port = (server.address() as AddressInfo).port;
 });
 afterAll(() => new Promise<void>(resolve => server.close(() => resolve())));
+// Hermetic (S12): an exported ALLOW_PRIVATE_URLS=true in the shell must not weaken the blocking tests.
+beforeEach(() => {
+  vi.stubEnv('ALLOW_PRIVATE_URLS', '');
+});
 afterEach(() => {
   vi.unstubAllEnvs();
   hits = 0;
+  clientPorts.length = 0;
 });
 
 describe('isPrivateAddress (S4)', () => {
@@ -43,6 +50,26 @@ describe('isPrivateAddress (S4)', () => {
   ])('allows public %s (S7)', ip => {
     expect(isPrivateAddress(ip)).toBe(false);
   });
+
+  it.each([
+    ['64:ff9b::a9fe:a9fe', true], ['64:ff9b::a00:1', true], ['64:ff9b::808:808', false],
+    ['2002:a00:1::', true], ['2002:a9fe:a9fe::1', true], ['2002:808:808::', false],
+    ['2001:0:4136:e378::1', true], ['2001::1', true], ['fec0::1', true], ['feff::1', true],
+  ] as const)('embedded or legacy IPv6 %s -> %s (S11)', (ip, want) => {
+    expect(isPrivateAddress(ip)).toBe(want);
+  });
+
+  it.each([
+    '2001:4860:4860::8888', '2606:4700::1111', '2606:4700:4700::1111', '2002:808:808::1',
+    '64:ff9b::1.1.1.1', '2001:1::1', 'fbff::1',
+  ])('real public IPv6 %s stays public (S11)', ip => {
+    expect(isPrivateAddress(ip)).toBe(false);
+  });
+
+  it.each(['64:ff9b::127.0.0.1', '64:FF9B::C0A8:0101', '2002:7f00:1::', '2002::', 'FEC0::1', 'fed0::1'])(
+    'embedded private or site-local %s is blocked (S11)', ip => {
+      expect(isPrivateAddress(ip)).toBe(true);
+    });
 
   it.each([
     ['100.127.255.255', true], ['198.19.255.255', true], ['198.20.0.1', false],
@@ -87,6 +114,19 @@ describe('createGuardedLookup: DNS rebinding (S3)', () => {
     const { err, address } = await run(lookup, all);
     expect(err).toBeNull();
     expect(address).toEqual(all ? answer : '93.184.216.34');
+  });
+
+  it.each([false, true])('fails an empty answer with ENOTFOUND instead of throwing (all=%s, S10)', async all => {
+    const lookup = createGuardedLookup(fakeResolve([]));
+    const { err } = await run(lookup, all);
+    expect((err as NodeJS.ErrnoException | null)?.code).toBe('ENOTFOUND');
+  });
+
+  it('fails an empty answer with ENOTFOUND for family-only options (S10)', async () => {
+    const lookup = createGuardedLookup(fakeResolve([]));
+    const err = await new Promise<Error | null>(resolve =>
+      (lookup as unknown as (h: string, o: object, cb: Cb) => void)('x.test', { family: 4 }, e => resolve(e)));
+    expect((err as NodeJS.ErrnoException | null)?.code).toBe('ENOTFOUND');
   });
 
   it('allows private answers when ALLOW_PRIVATE_URLS=true (S6)', async () => {
@@ -150,16 +190,15 @@ describe('httpClient end to end (S5, S6)', () => {
   // The first hop is allowed by the switch; the redirecting server clears it before replying.
   async function withRedirectTo(target: string, run: (hopUrl: string) => Promise<void>) {
     const hop = createServer((_req, res) => {
-      delete process.env.ALLOW_PRIVATE_URLS;
+      vi.stubEnv('ALLOW_PRIVATE_URLS', '');
       res.writeHead(302, { Location: target, Connection: 'close' });
       res.end();
     });
     await new Promise<void>(resolve => hop.listen(0, '127.0.0.1', resolve));
-    process.env.ALLOW_PRIVATE_URLS = 'true';
+    vi.stubEnv('ALLOW_PRIVATE_URLS', 'true');
     try {
       await run(`http://127.0.0.1:${(hop.address() as AddressInfo).port}/`);
     } finally {
-      delete process.env.ALLOW_PRIVATE_URLS;
       await new Promise(resolve => hop.close(resolve));
     }
   }
@@ -184,6 +223,58 @@ describe('httpClient end to end (S5, S6)', () => {
   it('fetchUrl reports a direct block as non-retryable', async () => {
     const err = await fetchUrl(`http://127.0.0.1:${port}/`).catch((e: unknown) => e);
     expect((err as MCPError).retryable).toBe(false);
+  });
+
+  it('blocks an https request to a private DNS name before any connection (S12)', async () => {
+    await expect(httpClient.get(`https://localhost:${port}/`)).rejects.toThrow(BLOCKED);
+    expect(hits).toBe(0);
+  });
+
+  it('ignores HTTP_PROXY and connects directly (S8)', async () => {
+    let proxyHits = 0;
+    const proxy = createServer((_req, res) => {
+      proxyHits++;
+      res.writeHead(502);
+      res.end();
+    });
+    await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve));
+    const proxyUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+    vi.stubEnv('HTTP_PROXY', proxyUrl);
+    vi.stubEnv('http_proxy', proxyUrl);
+    vi.stubEnv('ALLOW_PRIVATE_URLS', 'true');
+    try {
+      const res = await httpClient.get(`http://127.0.0.1:${port}/`);
+      expect(res.status).toBe(200);
+      expect(hits).toBe(1);
+      expect(proxyHits).toBe(0);
+    } finally {
+      await new Promise(resolve => proxy.close(resolve));
+    }
+  });
+
+  it('ignores HTTPS_PROXY for https targets, including CONNECT (S8)', async () => {
+    let proxyHits = 0;
+    const proxy = createServer((_req, res) => { proxyHits++; res.end(); });
+    proxy.on('connect', (_req, sock) => { proxyHits++; sock.destroy(); });
+    await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve));
+    const proxyUrl = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`;
+    vi.stubEnv('HTTPS_PROXY', proxyUrl);
+    vi.stubEnv('https_proxy', proxyUrl);
+    try {
+      await expect(httpClient.get(`https://localhost:${port}/`)).rejects.toThrow(BLOCKED);
+      expect(proxyHits).toBe(0);
+      expect(hits).toBe(0);
+    } finally {
+      await new Promise(resolve => proxy.close(resolve));
+    }
+  });
+
+  it('reuses the connection across sequential requests (keepAlive, S9)', async () => {
+    vi.stubEnv('ALLOW_PRIVATE_URLS', 'true');
+    await httpClient.get(`http://127.0.0.1:${port}/`);
+    await httpClient.get(`http://127.0.0.1:${port}/`);
+    expect(clientPorts).toHaveLength(2);
+    expect(clientPorts[1]).toBe(clientPorts[0]);
   });
 
   it('any other ALLOW_PRIVATE_URLS value keeps the guard on', async () => {

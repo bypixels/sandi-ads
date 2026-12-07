@@ -68,14 +68,24 @@ function expandV6(ip: string): number[] {
   return [...headParts, ...fill, ...restParts].map(part => parseInt(part, 16));
 }
 
+/** IPv4 address carried in two 16-bit groups. */
+function embeddedV4(high: number, low: number): string {
+  return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
+}
+
 function isPrivateV6(ip: string): boolean {
   const g = expandV6(ip);
   // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d, incl. :: and ::1): classify the IPv4 part.
   if (g.slice(0, 5).every(x => x === 0) && (g[5] === 0xffff || g[5] === 0)) {
     if (g[5] === 0 && g[6] === 0 && (g[7] === 0 || g[7] === 1)) return true; // :: and ::1
-    return isPrivateV4(`${g[6] >> 8}.${g[6] & 0xff}.${g[7] >> 8}.${g[7] & 0xff}`);
+    return isPrivateV4(embeddedV4(g[6], g[7]));
   }
+  // NAT64 64:ff9b::/96 and 6to4 2002::/16 reach the IPv4 address they embed.
+  if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every(x => x === 0)) return isPrivateV4(embeddedV4(g[6], g[7]));
+  if (g[0] === 0x2002) return isPrivateV4(embeddedV4(g[1], g[2]));
+  if (g[0] === 0x2001 && g[1] === 0) return true; // Teredo 2001:0000::/32 tunnels to arbitrary IPv4
   if ((g[0] & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
+  if ((g[0] & 0xffc0) === 0xfec0) return true; // fec0::/10 deprecated site local
   if ((g[0] & 0xffc0) === 0xfe80) return true; // fe80::/10 link local
   if ((g[0] & 0xff00) === 0xff00) return true; // ff00::/8 multicast
   return false;
@@ -113,6 +123,12 @@ export function createGuardedLookup(resolve: typeof dns.lookup = dns.lookup): Lo
     resolve(hostname, { ...options, all: true }, (err, addresses) => {
       if (err) {
         callback(err, '', 0);
+        return;
+      }
+      if (addresses.length === 0) {
+        const notFound: Error & { code?: string } = new Error(`getaddrinfo ENOTFOUND ${hostname}`);
+        notFound.code = 'ENOTFOUND';
+        callback(notFound, '', 0);
         return;
       }
       if (!guardDisabled() && addresses.some(entry => isPrivateAddress(entry.address))) {

@@ -13,11 +13,17 @@ browsers (SSL, ports, screenshots, Lighthouse) and direct `axios`/`fetch` caller
 - S5. A blocked request is rejected before any connection to the target, with an error whose message contains `Blocked request to private or internal address`. Through `fetchUrl` it surfaces as an `MCPError` whose message contains that same text.
 - S6. `ALLOW_PRIVATE_URLS=true` (exact string, read at request time) disables the guard; any other value or unset keeps it on.
 - S7. Public addresses keep working unchanged.
+- S8. User (verbatim): "No uso server proxy". `httpClient` ignores `HTTP_PROXY`/`HTTPS_PROXY` (`proxy: false`) and always connects directly, so the guard always checks the real target.
+- S9. The guarded agents keep connection reuse (`keepAlive: true`), as Node's global agents did before.
+- S10. A resolver answer with no error and no addresses fails the request with an `ENOTFOUND` error in both lookup forms; it never throws inside the DNS callback.
+- S11. IPv6 forms that embed or reach IPv4 are classified too: NAT64 `64:ff9b::/96` and 6to4 `2002::/16` by their embedded IPv4; Teredo `2001:0000::/32` and site-local `fec0::/10` always blocked.
+- S12. The SSRF tests are hermetic: they pass with `ALLOW_PRIVATE_URLS=true` exported in the shell, and they change the switch only through `vi.stubEnv`. An https request through `httpClient` to a private DNS name is blocked before any connection.
 
 ## Tasks
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
+| T2 | S8-S12 | RED tests: parent inline; implementation: `gentle-ai-worker`; check: `gentle-ai-verify` (Risk: item 2) + native review | in progress | |
 | T1 | S1-S7 | RED tests: parent inline (`tests/unit/ssrf-guard.test.ts`); implementation: parent inline (worker unavailable, user approved); check: `gentle-ai-verify` PASS + native review approved (lineage review-11617ad824e1ed8f) | done | df7d6de |
 
 Implementation contract the tests pin: new module `src/utils/ssrf-guard.ts` exporting
@@ -33,4 +39,5 @@ hook for redirect hops.
 - L2 (user, verbatim): "Inicia con 1 y 2 por favor" (1 = gitignore client data, 2 = upgrade MCP SDK and axios; committed in 6227da8)
 - L3 (user, verbatim): "Si" — in reply to "¿Hago el commit y seguimos con el punto 3 (filtro anti-SSRF)?"
 - L4 (user decisions): "Bloquear + interruptor (recomendado)"; "Cliente central primero (recomendado)".
+- L6 (user, verbatim): "No uso server proxy" — in reply to "¿Usás el servidor detrás de un proxy? Si no, recomiendo un commit corto de endurecimiento [...]".
 - L5 (evidence): gentle-ai-worker failed twice-pattern with provider `invalid_request`; user chose "Implementalo vos (recomendado)". Verifier PASS S1-S7. Native review advisories (non-blocking): HTTP(S)_PROXY bypass/regression, keepAlive lost on new agents, no https end-to-end test, tests sensitive to ambient ALLOW_PRIVATE_URLS, empty resolver answer throws, NAT64/6to4 not classified.

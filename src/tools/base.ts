@@ -29,8 +29,10 @@ export const httpClient = axios.create({
     'User-Agent': USER_AGENT,
   },
   validateStatus: () => true, // Don't throw on any status
-  httpAgent: new HttpAgent({ lookup: guardedLookup }),
-  httpsAgent: new HttpsAgent({ lookup: guardedLookup }),
+  // Direct egress only: a proxy would resolve targets itself and bypass the guarded lookup.
+  proxy: false,
+  httpAgent: new HttpAgent({ lookup: guardedLookup, keepAlive: true }),
+  httpsAgent: new HttpsAgent({ lookup: guardedLookup, keepAlive: true }),
   beforeRedirect: (options: Record<string, unknown>) => {
     assertHostAllowed(String(options.hostname ?? ''));
   },
