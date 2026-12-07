@@ -43,6 +43,13 @@ drafts in the dashboard inbox with human approval. Never sends, never exchanges 
 - S27. Hardening (user, verbatim): "Resuelve" the five review points: (1) "Detener todo al primer error y reportar lo que se alcanzó a procesar." — when saving a result fails, no new page is started, in-flight pages finish, and the tool fails with an error naming how many pages were processed; (2) "Leerlo una sola vez por sitio y ponerle un tope a la cantidad de reglas." — robots.txt is parsed once per origin per run; more than 1,000 rules for our group means the origin is not checked; (3) "Revisar el robots.txt en cada salto de redirección." — redirects (robots.txt and pages, at most 5 hops) are followed one by one, each hop through the guard, and a page hop disallowed by its origin's robots.txt is not requested ("Not checked"); (4) "Clasificar por el código del error." — robots.txt failures are classified by error code: DNS/connection/timeout codes and the SSRF block mean the site is down (page `unreachable`); anything else means "not checked" and never erases known links; (5) "Recortar el texto del enlace, el rel y el destino a unos cientos de caracteres." — anchor at most 300 characters, rel at most 100, and a target longer than 2,048 characters is skipped.
 - S26. Output: `{ siteId, checked, live, lost, unreachable, robotsSkipped }`. The tool is registered and non-mutating (it writes only local verification state, never to a third party).
 
+### T2c detail: `backlinks_list`
+
+- S28. Input: `siteId` (uuid; pinned-site rule as S19; site must exist), `status` (optional list of `unverified|live|lost|unreachable`), `limit` (1-1000, default 200), `checkTargets` (default `true`), `brokenTargetsOnly` (default `false`).
+- S29. Output `summary` counts every backlink of the site by status (independent of the filter) and `items` lists up to `limit` rows matching `status`, ordered by linking page, each with `sourceUrl`, `status`, `lastCrawled`, `verifiedAt`, `lastError` and its `links`.
+- S30. With `checkTargets`, every distinct link target on the site's own host (ignoring `www.`) among the returned items is checked once, headers only (body never downloaded), through the guarded client without following redirects, at most 5 at a time and at most 200 distinct targets per call: 404/410 -> `broken`, 3xx -> `redirected`, 2xx -> `ok`, other -> `unknown`, request error -> `unreachable`. Each link gets `targetStatus`; `brokenTargets` counts links whose target is `broken`. Targets on other hosts or other ports are never requested, credentials embedded in a target are dropped before the request, `uncheckedTargets` counts distinct own-site targets left unchecked by the cap, and malformed stored links are skipped instead of failing the call. With `brokenTargetsOnly`, only items with at least one broken target are returned (implies `checkTargets`).
+- S31. Read-only toward third parties (only the client's own site is requested); registered and non-mutating.
+
 ## Tasks (proposed order; each is one reviewable work-unit commit)
 
 | ID | Specs | What | Risk | Status | Commit |
@@ -52,7 +59,7 @@ drafts in the dashboard inbox with human approval. Never sends, never exchanges 
 | T2a | S17-S21 | Migration 0008 + `backlinks-store` + `backlinks_import_gsc_csv` | item 1 (new table + migration) | done (verify FAIL B1 -> fixed -> PASS; integration on local Postgres after backup) | see git log |
 | T2b | S8, S17, S22-S26 | `backlinks_verify`: visit each linking page through the guard (robots.txt respected, 200/run, 3 at a time), store target/anchor/rel and live/lost/unreachable | item 2 (fetches third-party pages) | done (verify FAIL B1 ReDoS, B2 encoding -> fixed -> PASS) | see git log |
 | T2b2 | S27 | Hardening of `backlinks_verify` after review | item 2 | done (verify FAIL B1/B2 -> fixed -> PASS) | see git log |
-| T2c | S6 | `backlinks_list`: filter by status, flag links whose target on the site returns 404 | none | pending | |
+| T2c | S6 (logging part), S28-S31 | `backlinks_list`: filter by status, flag links whose target on the site returns 404 | none | done (verify PASS) | see git log |
 | T3 | S2, S8 | Brave Search client + `search_web` tool (API key in the credential store, rate limited); `mentions_find_unlinked` searches `"brand" -site:domain`, fetches each result and reports mentions without a link | item 2 (new credential) | pending | |
 | T4 | — | `geo_find_listicle_targets`: compose `geo_query_ai_search` citations into pages that list 2+ competitors but not the brand, ranked by how often AI cites them | none | pending | |
 | T5 | S6 | `link_log` table + dashboard view: source, destination, anchor, date, type, recovered vs new, unlinked mentions | item 1 (migration) | pending | |
@@ -67,6 +74,8 @@ fall short), 10-13 (human work), 14 (S7).
 - L1 (user, verbatim): "Analiza para el proyecto 83 God-Mode SEO Backlink Tips to Automate with Claude in 2027 [...]" (article pasted from x.com).
 - L2 (user, verbatim): "Prosigue con un plan adecuado para el buen funcionamiento"
 - L3 (user decisions): see S1-S3.
+- L20 (evidence): T2c verifier PASS; applied A1 same port only, A2 strip userinfo, A4 skip malformed links, A5 uncheckedTargets. Kept A3 (empty status list = all, optional filter). S6 recovered-vs-new counting stays with T5.
+- L19 (user, verbatim): "Avanza" — approving T2c.
 - L18 (evidence): T2b2 native review approved (review-3cccaa29ffaa70d3). Follow-up: a linking page that redirects onto the client's own host is `lost` ("Linking page now redirects to the site itself") and the client site is never requested (R3-001); test pins the exact processed count on stop (R3-004).
 - L17 (evidence): T2b2 verifier FAIL: B1 malformed/non-http redirect Location aborted the whole run (new URL outside try); B2 anchor slice split a surrogate pair, Postgres rejects it (confirmed read-only: SELECT '"\ud83d"'::jsonb -> invalid input syntax for type json). Fixed: redirect target validated (invalid or non-http(s) -> page unreachable; on robots.txt -> not checked); truncation by code points.
 - L16 (user, verbatim): "Resuelve" the five review points of T2b (see S27).

@@ -106,6 +106,22 @@ it.skipIf(!enabled)('PostgreSQL: backlinks upsert, last_crawled only forward, st
     expect(skipped).toMatchObject({ status: before.status, links: before.links, lastError: 'Not checked: robots.txt disallows this page' });
     expect(skipped.verifiedAt! > before.verifiedAt!).toBe(true);
 
+    // T2c: summary counts every row of the site by status; listFiltered applies status and limit.
+    const summary = await backlinksStore.summary(siteA);
+    const all = await backlinksStore.list(siteA);
+    expect(summary).toEqual({
+      unverified: all.filter(r => r.status === 'unverified').length,
+      live: all.filter(r => r.status === 'live').length,
+      lost: all.filter(r => r.status === 'lost').length,
+      unreachable: 0,
+    });
+    expect((await backlinksStore.listFiltered(siteA, { statuses: ['lost'], limit: 10 })).map(r => r.status)).toEqual(all.filter(r => r.status === 'lost').map(() => 'lost'));
+    expect(await backlinksStore.listFiltered(siteA, { statuses: undefined, limit: 2 })).toHaveLength(2);
+    expect((await backlinksStore.summary(siteB)).unverified).toBe(1);
+    const mixed = await backlinksStore.listFiltered(siteA, { statuses: ['lost', 'live'], limit: 10 });
+    expect(mixed.map(r => r.sourceUrl)).toEqual([...mixed.map(r => r.sourceUrl)].sort());
+    expect(mixed.every(r => ['lost', 'live'].includes(r.status))).toBe(true);
+
     await expect(pool.query(`UPDATE backlinks SET status = 'bogus' WHERE site_id = $1`, [siteA])).rejects.toMatchObject({ code: '23514' });
     await expect(pool.query(`INSERT INTO backlinks (site_id, source_url) VALUES ($1, 'https://a.example/1')`, [siteA])).rejects.toMatchObject({ code: '23505' });
 

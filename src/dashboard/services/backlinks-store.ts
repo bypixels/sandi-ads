@@ -122,4 +122,28 @@ export const backlinksStore = {
     );
     return r.rows.map(rowToBacklink);
   },
+
+  /** Up to `limit` backlinks of a site, optionally only some statuses, ordered by linking page. */
+  async listFiltered(siteId: string, filter: { statuses?: BacklinkStatus[]; limit: number }): Promise<Backlink[]> {
+    const r = await getPool().query<BacklinkRow>(
+      `SELECT id, site_id, source_url, to_char(last_crawled, 'YYYY-MM-DD') AS last_crawled,
+              status, links, verified_at, last_error
+         FROM backlinks
+        WHERE site_id = $1 AND ($2::text[] IS NULL OR status = ANY($2::text[]))
+        ORDER BY source_url LIMIT $3`,
+      [siteId, filter.statuses && filter.statuses.length > 0 ? filter.statuses : null, filter.limit],
+    );
+    return r.rows.map(rowToBacklink);
+  },
+
+  /** Count of every backlink of a site by status. */
+  async summary(siteId: string): Promise<Record<BacklinkStatus, number>> {
+    const r = await getPool().query<{ status: BacklinkStatus; n: number }>(
+      'SELECT status, count(*)::int AS n FROM backlinks WHERE site_id = $1 GROUP BY status',
+      [siteId],
+    );
+    const counts: Record<BacklinkStatus, number> = { unverified: 0, live: 0, lost: 0, unreachable: 0 };
+    for (const row of r.rows) counts[row.status] = row.n;
+    return counts;
+  },
 };
