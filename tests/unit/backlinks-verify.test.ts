@@ -85,12 +85,18 @@ let inFlight = 0;
 let maxInFlight = 0;
 let robotsBody = 'User-agent: *\nDisallow: /private\n';
 let robotsStatus = 200;
+let robotsRedirect: string | null = null;
 
 const page = (body: string) => `<html><body>${body}</body></html>`;
 
 beforeAll(async () => {
   server = createServer((req, res) => {
     hits.push(req.url ?? '');
+    if (req.url === '/robots.txt' && robotsRedirect) {
+      res.writeHead(301, { Location: robotsRedirect });
+      res.end();
+      return;
+    }
     if (req.url === '/robots.txt') {
       res.writeHead(robotsStatus, { 'Content-Type': 'text/plain' });
       res.end(robotsBody);
@@ -104,7 +110,15 @@ beforeAll(async () => {
         '/live': page('<a href="https://www.client.example/guide#top" rel="nofollow ugc"> Our  guide </a><a href="https://other.example/">x</a><a href="/local">y</a>'),
         '/two': page('<a href="https://client.example/a">A</a><a href="https://client.example/b">B</a>'),
         '/nolink': page('<a href="https://other.example/">nothing for us</a>'),
+        '/longtext': page(`<a href="https://client.example/ok" rel="${'r'.repeat(500)}">${'x'.repeat(5000)}</a><a href="https://client.example/${'p'.repeat(3000)}">too long</a>`),
       };
+      html['/emoji'] = page(`<a href="https://client.example/e" rel="${'r'.repeat(99)}😀">${'x'.repeat(299)}😀tail</a>`);
+      const redirects: Record<string, string> = {
+        '/redir-private': '/private/x', '/redir-ok': '/live', '/redir-loop': '/redir-loop',
+        '/redir-bad': 'http://[', '/redir-js': 'javascript:alert(1)', '/redir-file': 'file:///etc/passwd',
+        '/redir-mailto': 'mailto:a@b.example', '/redir-nohost': 'http://',
+      };
+      if (redirects[req.url ?? '']) { res.writeHead(301, { Location: redirects[req.url ?? ''] }); res.end(); return; }
       if (req.url === '/gone') { res.writeHead(404); res.end(); return; }
       if (req.url === '/error') { res.writeHead(500); res.end(); return; }
       if (req.url?.startsWith('/slow/')) { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(page('<a href="https://client.example/">home</a>')); return; }
@@ -128,12 +142,105 @@ afterEach(() => {
   maxInFlight = 0;
   robotsBody = 'User-agent: *\nDisallow: /private\n';
   robotsStatus = 200;
+  robotsRedirect = null;
 });
 
 const rows = (...paths: string[]) => paths.map((p, i) => ({ id: `id-${i}`, sourceUrl: `${origin}${p}` }));
 const saved = () => Object.fromEntries(mocks.saveVerification.mock.calls.map(([siteId, id, result]) => [id, { siteId, ...result }]));
 const run = (input: Record<string, unknown> = {}) =>
   backlinksVerifyTool.handler(backlinksVerifyTool.inputSchema.parse({ siteId: SITE, ...input }) as never);
+
+describe('backlinks_verify hardening (S27)', () => {
+  it('stops starting pages at the first store failure and reports what was processed (1)', async () => {
+    robotsBody = '';
+    mocks.nextToVerify.mockResolvedValueOnce(rows(...Array.from({ length: 12 }, (_, i) => `/slow/${i}`)));
+    let calls = 0;
+    mocks.saveVerification.mockImplementation(async () => {
+      calls++;
+      if (calls === 2) throw new Error('connection terminated');
+    });
+    await expect(run({ limit: 12 })).rejects.toThrow(/stopped after \d+ of 12 pages.*connection terminated/i);
+    const pagesAtFailure = hits.filter(h => h.startsWith('/slow/')).length;
+    expect(pagesAtFailure).toBeLessThanOrEqual(5);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(hits.filter(h => h.startsWith('/slow/')).length).toBe(pagesAtFailure);
+  });
+
+  it('does not check an origin whose robots.txt has more than 1,000 rules for us (2)', async () => {
+    robotsBody = 'User-agent: *\n' + Array.from({ length: 1001 }, (_, i) => `Disallow: /x${i}`).join('\n');
+    mocks.nextToVerify.mockResolvedValueOnce(rows('/live'));
+    expect(await run()).toMatchObject({ checked: 0, robotsSkipped: 1 });
+    expect(hits).toEqual(['/robots.txt']);
+    expect(mocks.markNotChecked).toHaveBeenCalledWith(SITE, 'id-0', expect.stringContaining('too many rules'));
+  });
+
+  it('checks robots.txt on every redirect hop: a disallowed target is not requested (3)', async () => {
+    mocks.nextToVerify.mockResolvedValueOnce(rows('/redir-private', '/redir-ok'));
+    const out = await run();
+    expect(hits).not.toContain('/private/x');
+    expect(mocks.markNotChecked).toHaveBeenCalledWith(SITE, 'id-0', expect.stringContaining('redirect'));
+    expect(saved()['id-1']).toMatchObject({ status: 'live' });
+    expect(out).toMatchObject({ checked: 1, live: 1, robotsSkipped: 1 });
+  });
+
+  it('a redirect loop on a page is unreachable after 5 hops (3)', async () => {
+    mocks.nextToVerify.mockResolvedValueOnce(rows('/redir-loop'));
+    await run();
+    expect(hits.filter(h => h === '/redir-loop')).toHaveLength(6);
+    expect(saved()['id-0']).toMatchObject({ status: 'unreachable', lastError: expect.stringContaining('redirects') });
+  });
+
+  it('an oversized robots.txt means not checked and never erases known links (4)', async () => {
+    robotsBody = `User-agent: *\n# ${'x'.repeat(600 * 1024)}\n`;
+    mocks.nextToVerify.mockResolvedValueOnce(rows('/live'));
+    expect(await run()).toMatchObject({ checked: 0, robotsSkipped: 1 });
+    expect(mocks.saveVerification).not.toHaveBeenCalled();
+    expect(mocks.markNotChecked).toHaveBeenCalledWith(SITE, 'id-0', expect.stringContaining('could not be read'));
+  });
+
+  it('caps anchor and rel lengths and skips overlong targets (5)', async () => {
+    mocks.nextToVerify.mockResolvedValueOnce(rows('/longtext'));
+    await run();
+    const links = saved()['id-0'].links as { target: string; anchor: string; rel?: string }[];
+    expect(links).toHaveLength(1);
+    expect(links[0]).toMatchObject({ target: 'https://client.example/ok' });
+    expect(links[0].anchor).toHaveLength(300);
+    expect(links[0].rel).toHaveLength(100);
+  });
+
+  it.each(['/redir-bad', '/redir-js', '/redir-file', '/redir-mailto', '/redir-nohost'])('a malformed or non-http redirect (%s) makes only that page unreachable (3)', async path => {
+    mocks.nextToVerify.mockResolvedValueOnce(rows(path, '/live'));
+    const out = await run();
+    expect(out).toMatchObject({ checked: 2, unreachable: 1, live: 1, robotsSkipped: 0 });
+    expect(saved()['id-0']).toMatchObject({ status: 'unreachable', links: [], lastError: expect.stringMatching(/redirect/i) });
+  });
+
+  it('a robots.txt that redirects to a malformed address means not checked (3, 4)', async () => {
+    robotsRedirect = 'http://[';
+    mocks.nextToVerify.mockResolvedValueOnce(rows('/live'));
+    expect(await run()).toMatchObject({ checked: 0, robotsSkipped: 1 });
+    expect(hits).not.toContain('/live');
+    expect(mocks.markNotChecked).toHaveBeenCalledWith(SITE, 'id-0', 'Not checked: robots.txt could not be read');
+  });
+
+  it('truncates by characters, never splitting an emoji (5)', async () => {
+    mocks.nextToVerify.mockResolvedValueOnce(rows('/emoji'));
+    await run();
+    const [link] = saved()['id-0'].links as { anchor: string; rel: string }[];
+    expect(link.anchor.isWellFormed()).toBe(true);
+    expect(link.rel.isWellFormed()).toBe(true);
+    expect([...link.anchor]).toHaveLength(300);
+    expect(link.anchor.endsWith('😀')).toBe(true);
+    expect([...link.rel]).toHaveLength(100);
+    expect(() => JSON.parse(JSON.stringify(saved()['id-0'].links))).not.toThrow();
+  });
+
+  it('robots.txt token comes from the generic User-Agent (WebsiteOpsMCP)', async () => {
+    robotsBody = 'User-agent: *\nDisallow: /\n\nUser-agent: WebsiteOpsMCP\nAllow: /\n';
+    mocks.nextToVerify.mockResolvedValueOnce(rows('/live'));
+    expect(await run()).toMatchObject({ checked: 1, live: 1, robotsSkipped: 0 });
+  });
+});
 
 describe('backlinks_verify (S23-S26)', () => {
   it('records live links to the site with target, anchor and rel; ignores other links', async () => {

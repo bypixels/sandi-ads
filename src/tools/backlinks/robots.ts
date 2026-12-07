@@ -86,19 +86,38 @@ function matches(rawPattern: string, path: string): boolean {
   return p === pattern.length;
 }
 
-/** Whether `path` (path plus query) may be fetched by a client identifying as `token`. */
-export function isAllowedByRobots(robotsTxt: string, path: string, token: string): boolean {
+/** Rules for one client token, parsed once and reused for every path of an origin. */
+export interface CompiledRobots {
+  rules: Rule[];
+}
+
+/** More rules than this for our group means the origin is not checked (bounded matching cost). */
+export const MAX_ROBOTS_RULES = 1000;
+
+/** Parses robots.txt once for `token`; returns null when the group has more than MAX_ROBOTS_RULES. */
+export function compileRobots(robotsTxt: string, token: string): CompiledRobots | null {
   const groups = parseGroups(robotsTxt);
   const name = token.toLowerCase();
   const own = groups.filter(g => g.agents.includes(name));
   const chosen = own.length > 0 ? own : groups.filter(g => g.agents.includes('*'));
+  const rules = chosen.flatMap(g => g.rules);
+  return rules.length > MAX_ROBOTS_RULES ? null : { rules };
+}
+
+/** Whether `path` (path plus query) may be fetched under compiled rules. */
+export function isAllowedByCompiled(compiled: CompiledRobots, path: string): boolean {
   const target = normalizeForRobots(path);
   let best: Rule | null = null;
-  for (const rule of chosen.flatMap(g => g.rules)) {
+  for (const rule of compiled.rules) {
+    if (best && rule.pattern.length < best.pattern.length) continue; // cannot win
     if (!matches(rule.pattern, target)) continue;
-    if (!best || rule.pattern.length > best.pattern.length || (rule.pattern.length === best.pattern.length && rule.allow)) {
-      best = rule;
-    }
+    if (!best || rule.pattern.length > best.pattern.length || rule.allow) best = rule;
   }
   return best ? best.allow : true;
+}
+
+/** Whether `path` (path plus query) may be fetched by a client identifying as `token`. */
+export function isAllowedByRobots(robotsTxt: string, path: string, token: string): boolean {
+  const compiled = compileRobots(robotsTxt, token);
+  return compiled ? isAllowedByCompiled(compiled, path) : false;
 }
