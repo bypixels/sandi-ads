@@ -82,6 +82,36 @@ export const backlinksStore = {
     return { inserted, updated: r.rows.length - inserted };
   },
 
+  /** Next rows to verify: never attempted first, then the oldest verification. */
+  async nextToVerify(siteId: string, limit: number): Promise<{ id: string; sourceUrl: string }[]> {
+    const r = await getPool().query<{ id: string; source_url: string }>(
+      `SELECT id, source_url FROM backlinks WHERE site_id = $1
+        ORDER BY verified_at ASC NULLS FIRST, source_url LIMIT $2`,
+      [siteId, limit],
+    );
+    return r.rows.map(row => ({ id: row.id, sourceUrl: row.source_url }));
+  },
+
+  /** Stores one verification result; scoped by site so another site's row is never touched. */
+  async saveVerification(
+    siteId: string, id: string, result: { status: BacklinkStatus; links: BacklinkLink[]; lastError: string | null },
+  ): Promise<void> {
+    await getPool().query(
+      `UPDATE backlinks
+          SET status = $3, links = $4::jsonb, last_error = $5, verified_at = now(), updated_at = now()
+        WHERE id = $2 AND site_id = $1`,
+      [siteId, id, result.status, JSON.stringify(result.links), result.lastError],
+    );
+  },
+
+  /** Records a skipped check (robots.txt) without touching the last known status or links. */
+  async markNotChecked(siteId: string, id: string, reason: string): Promise<void> {
+    await getPool().query(
+      `UPDATE backlinks SET last_error = $3, verified_at = now(), updated_at = now() WHERE id = $2 AND site_id = $1`,
+      [siteId, id, reason],
+    );
+  },
+
   /** All backlinks of a site, ordered by linking page. */
   async list(siteId: string): Promise<Backlink[]> {
     const r = await getPool().query<BacklinkRow>(

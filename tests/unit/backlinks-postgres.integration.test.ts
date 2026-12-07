@@ -78,6 +78,34 @@ it.skipIf(!enabled)('PostgreSQL: backlinks upsert, last_crawled only forward, st
     ])).resolves.toEqual({ inserted: 1, updated: 0 });
     expect((await backlinksStore.list(siteA)).find(r => r.sourceUrl === 'https://a.example/10')?.lastCrawled).toBe('2026-03-01');
 
+    // T2b: the queue starts with never-verified rows, then the oldest verification (S23).
+    const queue = await backlinksStore.nextToVerify(siteA, 3);
+    expect(queue.map(r => r.sourceUrl)).toEqual(['https://a.example/10', 'https://a.example/2', 'https://a.example/3']);
+    const one = (await backlinksStore.list(siteA)).find(r => r.sourceUrl === 'https://a.example/1')!;
+    // Saving is scoped by site: another site's id never changes this row.
+    await backlinksStore.saveVerification(siteB, one.id, { status: 'lost', links: [], lastError: 'x' });
+    expect((await backlinksStore.list(siteA)).find(r => r.id === one.id)?.status).toBe('live');
+    await backlinksStore.saveVerification(siteA, one.id, { status: 'lost', links: [{ target: 'https://it.example/y', anchor: 'Y' }], lastError: 'HTTP 404' });
+    const after = (await backlinksStore.list(siteA)).find(r => r.id === one.id)!;
+    expect(after).toMatchObject({ status: 'lost', links: [{ target: 'https://it.example/y', anchor: 'Y' }], lastError: 'HTTP 404' });
+    expect(after.verifiedAt).not.toBeNull();
+    expect((await backlinksStore.nextToVerify(siteA, 50)).at(-1)?.id).toBe(one.id);
+
+    // saveVerification stamps verified_at; among verified rows the oldest comes first.
+    const two = (await backlinksStore.list(siteA)).find(r => r.sourceUrl === 'https://a.example/2')!;
+    await backlinksStore.saveVerification(siteA, two.id, { status: 'live', links: [], lastError: null });
+    expect((await backlinksStore.list(siteA)).find(r => r.id === two.id)?.verifiedAt).not.toBeNull();
+    expect((await backlinksStore.nextToVerify(siteA, 50)).slice(-2).map(r => r.id)).toEqual([one.id, two.id]);
+
+    // markNotChecked keeps status and links, updates only the note and the timestamp (robots.txt skip).
+    const before = (await backlinksStore.list(siteA)).find(r => r.id === one.id)!;
+    await backlinksStore.markNotChecked(siteB, one.id, 'other site');
+    expect((await backlinksStore.list(siteA)).find(r => r.id === one.id)?.lastError).toBe('HTTP 404');
+    await backlinksStore.markNotChecked(siteA, one.id, 'Not checked: robots.txt disallows this page');
+    const skipped = (await backlinksStore.list(siteA)).find(r => r.id === one.id)!;
+    expect(skipped).toMatchObject({ status: before.status, links: before.links, lastError: 'Not checked: robots.txt disallows this page' });
+    expect(skipped.verifiedAt! > before.verifiedAt!).toBe(true);
+
     await expect(pool.query(`UPDATE backlinks SET status = 'bogus' WHERE site_id = $1`, [siteA])).rejects.toMatchObject({ code: '23514' });
     await expect(pool.query(`INSERT INTO backlinks (site_id, source_url) VALUES ($1, 'https://a.example/1')`, [siteA])).rejects.toMatchObject({ code: '23505' });
 

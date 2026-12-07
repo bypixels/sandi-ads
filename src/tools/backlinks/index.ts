@@ -5,8 +5,9 @@
 import type { ToolDefinition } from '../../types/tools.js';
 import { backlinksBrokenFromGa4Tool } from './broken-from-ga4.js';
 import { backlinksImportGscCsvTool } from './import-gsc.js';
+import { backlinksVerifyTool } from './verify.js';
 
-export { backlinksBrokenFromGa4Tool, backlinksImportGscCsvTool };
+export { backlinksBrokenFromGa4Tool, backlinksImportGscCsvTool, backlinksVerifyTool };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const backlinksTools: ToolDefinition<any, any>[] = [backlinksBrokenFromGa4Tool, backlinksImportGscCsvTool];
+export const backlinksTools: ToolDefinition<any, any>[] = [backlinksBrokenFromGa4Tool, backlinksImportGscCsvTool, backlinksVerifyTool];
