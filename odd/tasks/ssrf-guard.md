@@ -28,7 +28,7 @@ browsers (SSL, ports, screenshots, Lighthouse) and direct `axios`/`fetch` caller
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T4 | S15-S17 | Second slice: migrate direct axios callers (redirects, broken-links, screenshot, images, reports) to `guardedAxios`; parent inline (session approval); check: `gentle-ai-verify` + native review | in progress | |
+| T4 | S15-S17 | Second slice: 39 raw axios calls in 18 tool modules migrated to `guardedAxios`; parent inline (session approval); check: `gentle-ai-verify` PASS (side-by-side outputs identical) + native review approved (review-8047cd20c396e4ba) | done | 9cf7db1 |
 | T3 | S13-S14 | RED tests + implementation: parent inline (session approval); check: `gentle-ai-verify` PASS + native review approved (review-eb65df11c6127b70) | done | ac880bd |
 | T2 | S8-S12 | RED tests + implementation: parent inline (worker down, session approval); check: `gentle-ai-verify` PASS + native review approved (review-2a6076426d0ecf49) | done | 25261fa |
 | T1 | S1-S7 | RED tests: parent inline (`tests/unit/ssrf-guard.test.ts`); implementation: parent inline (worker unavailable, user approved); check: `gentle-ai-verify` PASS + native review approved (lineage review-11617ad824e1ed8f) | done | df7d6de |
@@ -47,6 +47,7 @@ hook for redirect hops.
 - L3 (user, verbatim): "Si" — in reply to "¿Hago el commit y seguimos con el punto 3 (filtro anti-SSRF)?"
 - L4 (user decisions): "Bloquear + interruptor (recomendado)"; "Cliente central primero (recomendado)".
 - L6 (user, verbatim): "No uso server proxy" — in reply to "¿Usás el servidor detrás de un proxy? Si no, recomiendo un commit corto de endurecimiento [...]".
+- L10 (evidence): T4 review advisories (tests only): scan misses require()/dynamic import and multi-line calls; guard-on S17 cases do not assert the surfaced message; path separators are POSIX-only.
 - L9 (user, verbatim): "Procede" — approving the second SSRF slice (tools that call axios directly) before backlinks T2.
 - L8 (user, verbatim): "Avanza" — in reply to "el commit corto del punto 1 y luego T1 del plan de backlinks [...] ¿Avanzo?"
 - L7 (evidence): T2 review advisories (non-blocking): keepAlive agents lack the 5 s idle `timeout` of Node's global agents (possible ECONNRESET on reused idle sockets); pooled sockets keep a DNS-name guard decision if ALLOW_PRIVATE_URLS is toggled at runtime.
