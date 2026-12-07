@@ -50,6 +50,12 @@ drafts in the dashboard inbox with human approval. Never sends, never exchanges 
 - S30. With `checkTargets`, every distinct link target on the site's own host (ignoring `www.`) among the returned items is checked once, headers only (body never downloaded), through the guarded client without following redirects, at most 5 at a time and at most 200 distinct targets per call: 404/410 -> `broken`, 3xx -> `redirected`, 2xx -> `ok`, other -> `unknown`, request error -> `unreachable`. Each link gets `targetStatus`; `brokenTargets` counts links whose target is `broken`. Targets on other hosts or other ports are never requested, credentials embedded in a target are dropped before the request, `uncheckedTargets` counts distinct own-site targets left unchecked by the cap, and malformed stored links are skipped instead of failing the call. With `brokenTargetsOnly`, only items with at least one broken target are returned (implies `checkTargets`).
 - S31. Read-only toward third parties (only the client's own site is requested); registered and non-mutating.
 
+### T3 detail: Brave Search and unlinked mentions
+
+- S32. User decision (verbatim): "Sí, solo marca y dominio del sitio consultado (recomendado)" — "Each search sends only the brand and domain you indicate for that site. No personal data, no other clients, generic User-Agent."
+- S33. Credential `brave_search_api_key` (env `BRAVE_SEARCH_API_KEY`, secret, group "Brave Search") in the encrypted credential store. Rate limit `brave`: 1 request per second.
+- S34. `search_web` input: `query` (1-400 chars), `count` (1-20, default 10), `offset` (0-9, default 0). One `GET https://api.search.brave.com/res/v1/web/search` through `guardedAxios` with `q`, `count`, `offset`, `text_decorations=false`, headers `X-Subscription-Token` and `Accept: application/json` only (no custom User-Agent, no personal data). Output `{ query, results: [{ title, url, description }] }` from `web.results`. Missing key -> `AUTH_NOT_CONFIGURED` without any request; 401/403 -> auth error; 429 -> retryable rate-limit error; other non-2xx -> external service error.
+
 ## Tasks (proposed order; each is one reviewable work-unit commit)
 
 | ID | Specs | What | Risk | Status | Commit |
@@ -60,7 +66,8 @@ drafts in the dashboard inbox with human approval. Never sends, never exchanges 
 | T2b | S8, S17, S22-S26 | `backlinks_verify`: visit each linking page through the guard (robots.txt respected, 200/run, 3 at a time), store target/anchor/rel and live/lost/unreachable | item 2 (fetches third-party pages) | done (verify FAIL B1 ReDoS, B2 encoding -> fixed -> PASS) | see git log |
 | T2b2 | S27 | Hardening of `backlinks_verify` after review | item 2 | done (verify FAIL B1/B2 -> fixed -> PASS) | see git log |
 | T2c | S6 (logging part), S28-S31 | `backlinks_list`: filter by status, flag links whose target on the site returns 404 | none | done (verify PASS) | see git log |
-| T3 | S2, S8 | Brave Search client + `search_web` tool (API key in the credential store, rate limited); `mentions_find_unlinked` searches `"brand" -site:domain`, fetches each result and reports mentions without a link | item 2 (new credential) | pending | |
+| T3a | S2, S8, S32-S34 | Brave credential + rate limit + `search_web` | item 2 (new credential) | done (verify PASS) | see git log |
+| T3b | S2, S8, S32 | `mentions_find_unlinked` (reuses the polite fetch of `backlinks_verify`) | item 2 (fetches third-party pages) | pending | |
 | T4 | — | `geo_find_listicle_targets`: compose `geo_query_ai_search` citations into pages that list 2+ competitors but not the brand, ranked by how often AI cites them | none | pending | |
 | T5 | S6 | `link_log` table + dashboard view: source, destination, anchor, date, type, recovered vs new, unlinked mentions | item 1 (migration) | pending | |
 | T6 | S3, S5 | Outreach drafts (kind `outreach`) in the existing drafts inbox: under 100 words, names the exact paragraph and the offered URL; approval required, never sent | none | pending | |
@@ -74,6 +81,8 @@ fall short), 10-13 (human work), 14 (S7).
 - L1 (user, verbatim): "Analiza para el proyecto 83 God-Mode SEO Backlink Tips to Automate with Claude in 2027 [...]" (article pasted from x.com).
 - L2 (user, verbatim): "Prosigue con un plan adecuado para el buen funcionamiento"
 - L3 (user decisions): see S1-S3.
+- L22 (evidence): T3a verifier PASS; applied A1 30 s timeout (a stalled connection blocked the 1-at-a-time limiter), A2 maxRedirects 0 (key header followed redirects), A3 malformed web.results -> EXTERNAL_SERVICE_ERROR.
+- L21 (user, verbatim): "Continuemos con T3"; privacy decision see S32. Brave API format confirmed from its docs (2026): GET /res/v1/web/search, X-Subscription-Token, count<=20, offset<=9, web.results[].
 - L20 (evidence): T2c verifier PASS; applied A1 same port only, A2 strip userinfo, A4 skip malformed links, A5 uncheckedTargets. Kept A3 (empty status list = all, optional filter). S6 recovered-vs-new counting stays with T5.
 - L19 (user, verbatim): "Avanza" — approving T2c.
 - L18 (evidence): T2b2 native review approved (review-3cccaa29ffaa70d3). Follow-up: a linking page that redirects onto the client's own host is `lost` ("Linking page now redirects to the site itself") and the client site is never requested (R3-001); test pins the exact processed count on stop (R3-004).

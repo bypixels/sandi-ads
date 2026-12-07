@@ -53,6 +53,9 @@ export const CREDENTIAL_SCHEMA: Record<string, { envVar: string; label: string; 
 
   // Anthropic (agent)
   anthropic_api_key:              { envVar: 'ANTHROPIC_API_KEY',              label: 'Anthropic API Key',            secret: true },
+
+  // Brave Search (unlinked brand mentions)
+  brave_search_api_key:           { envVar: 'BRAVE_SEARCH_API_KEY',           label: 'Brave Search API Key',         secret: true },
 };
 
 /** Service groups for UI display */
@@ -104,6 +107,12 @@ export const CREDENTIAL_GROUPS = [
     label: 'Anthropic (Asistente)',
     description: 'API key personal para el chat con Claude embebido en el dashboard',
     keys: ['anthropic_api_key'],
+  },
+  {
+    id: 'brave',
+    label: 'Brave Search',
+    description: 'Búsqueda web para encontrar menciones de la marca sin enlace (solo se envían la marca y el dominio del sitio consultado)',
+    keys: ['brave_search_api_key'],
   },
 ];
 

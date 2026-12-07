@@ -144,6 +144,7 @@ export const RATE_LIMITS = {
   cloudflare: { requests: 1200, window: 300000 }, // 1200 per 5 minutes
   sslLabs: { requests: 25, window: 86400000 }, // 25 per day (be respectful)
   meta: { requests: 120, window: 60000 }, // 120 per minute (Graph API enforces its own per-app budget; this keeps us well under)
+  brave: { requests: 1, window: 1000 }, // 1 per second (Brave Search API; conservative for the free plan)
 } as const;
 
 export type ServiceName = keyof typeof RATE_LIMITS;
