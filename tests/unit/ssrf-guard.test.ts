@@ -269,12 +269,51 @@ describe('httpClient end to end (S5, S6)', () => {
     }
   });
 
-  it('reuses the connection across sequential requests (keepAlive, S9)', async () => {
+  it.each(['httpAgent', 'httpsAgent'] as const)('%s pools like Node\'s global agent (S9, S13)', key => {
+    const agent = httpClient.defaults[key] as { keepAlive?: boolean; options?: { scheduling?: string; timeout?: number } };
+    expect(agent.keepAlive).toBe(true);
+    expect(agent.options?.scheduling).toBe('lifo');
+    expect(agent.options?.timeout).toBe(5000);
+  });
+
+  it.each(['httpAgent', 'httpsAgent'] as const)('%s keepSocketAlive refuses private or unknown, delegates public (S13, S14)', key => {
+    const agent = httpClient.defaults[key] as unknown as { keepSocketAlive: (socket: unknown) => boolean };
+    const fakeSocket = (remoteAddress?: string) => {
+      const calls: string[] = [];
+      return {
+        calls,
+        socket: {
+          remoteAddress, timeout: undefined, _httpMessage: null,
+          setKeepAlive: () => calls.push('keepAlive'),
+          unref: () => calls.push('unref'),
+          setTimeout: (ms: number) => calls.push(`timeout:${ms}`),
+        },
+      };
+    };
+    const pub = fakeSocket('93.184.216.34');
+    expect(agent.keepSocketAlive(pub.socket)).toBe(true);
+    expect(pub.calls).toContain('timeout:5000');
+    for (const address of ['127.0.0.1', '::ffff:127.0.0.1', '::1', '169.254.169.254', undefined]) {
+      const priv = fakeSocket(address);
+      expect(agent.keepSocketAlive(priv.socket)).toBe(false);
+      expect(priv.calls).toEqual([]);
+    }
+  });
+
+  it('never pools a connection to a private address (S14)', async () => {
     vi.stubEnv('ALLOW_PRIVATE_URLS', 'true');
     await httpClient.get(`http://127.0.0.1:${port}/`);
     await httpClient.get(`http://127.0.0.1:${port}/`);
     expect(clientPorts).toHaveLength(2);
-    expect(clientPorts[1]).toBe(clientPorts[0]);
+    expect(clientPorts[1]).not.toBe(clientPorts[0]);
+  });
+
+  it('turning the switch off blocks the next request to a just-allowed private name (S14)', async () => {
+    vi.stubEnv('ALLOW_PRIVATE_URLS', 'true');
+    expect((await httpClient.get(`http://localhost:${port}/`)).status).toBe(200);
+    vi.stubEnv('ALLOW_PRIVATE_URLS', '');
+    await expect(httpClient.get(`http://localhost:${port}/`)).rejects.toThrow(BLOCKED);
+    expect(hits).toBe(1);
   });
 
   it('any other ALLOW_PRIVATE_URLS value keeps the guard on', async () => {

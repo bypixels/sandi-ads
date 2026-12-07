@@ -17,12 +17,15 @@ browsers (SSL, ports, screenshots, Lighthouse) and direct `axios`/`fetch` caller
 - S9. The guarded agents keep connection reuse (`keepAlive: true`), as Node's global agents did before.
 - S10. A resolver answer with no error and no addresses fails the request with an `ENOTFOUND` error in both lookup forms; it never throws inside the DNS callback.
 - S11. IPv6 forms that embed or reach IPv4 are classified too: NAT64 `64:ff9b::/96` and 6to4 `2002::/16` by their embedded IPv4; Teredo `2001:0000::/32` and site-local `fec0::/10` always blocked.
+- S13. The guarded agents match Node's global agent pooling: `keepAlive: true`, `scheduling: 'lifo'`, idle `timeout: 5000`.
+- S14. Connections to private addresses (or to an unknown peer address) are never pooled, so turning `ALLOW_PRIVATE_URLS` off at runtime blocks the next request to a private DNS name even if one was just allowed.
 - S12. The SSRF tests are hermetic: they pass with `ALLOW_PRIVATE_URLS=true` exported in the shell, and they change the switch only through `vi.stubEnv`. An https request through `httpClient` to a private DNS name is blocked before any connection.
 
 ## Tasks
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
+| T3 | S13-S14 | RED tests + implementation: parent inline (session approval); check: `gentle-ai-verify` + native review | in progress | |
 | T2 | S8-S12 | RED tests + implementation: parent inline (worker down, session approval); check: `gentle-ai-verify` PASS + native review approved (review-2a6076426d0ecf49) | done | 25261fa |
 | T1 | S1-S7 | RED tests: parent inline (`tests/unit/ssrf-guard.test.ts`); implementation: parent inline (worker unavailable, user approved); check: `gentle-ai-verify` PASS + native review approved (lineage review-11617ad824e1ed8f) | done | df7d6de |
 
@@ -40,5 +43,6 @@ hook for redirect hops.
 - L3 (user, verbatim): "Si" — in reply to "¿Hago el commit y seguimos con el punto 3 (filtro anti-SSRF)?"
 - L4 (user decisions): "Bloquear + interruptor (recomendado)"; "Cliente central primero (recomendado)".
 - L6 (user, verbatim): "No uso server proxy" — in reply to "¿Usás el servidor detrás de un proxy? Si no, recomiendo un commit corto de endurecimiento [...]".
+- L8 (user, verbatim): "Avanza" — in reply to "el commit corto del punto 1 y luego T1 del plan de backlinks [...] ¿Avanzo?"
 - L7 (evidence): T2 review advisories (non-blocking): keepAlive agents lack the 5 s idle `timeout` of Node's global agents (possible ECONNRESET on reused idle sockets); pooled sockets keep a DNS-name guard decision if ALLOW_PRIVATE_URLS is toggled at runtime.
 - L5 (evidence): gentle-ai-worker failed twice-pattern with provider `invalid_request`; user chose "Implementalo vos (recomendado)". Verifier PASS S1-S7. Native review advisories (non-blocking): HTTP(S)_PROXY bypass/regression, keepAlive lost on new agents, no https end-to-end test, tests sensitive to ambient ALLOW_PRIVATE_URLS, empty resolver answer throws, NAT64/6to4 not classified.

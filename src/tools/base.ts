@@ -4,6 +4,7 @@
 
 import { Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
+import type { Socket } from 'node:net';
 import { z } from 'zod';
 import axios, { AxiosRequestConfig } from 'axios';
 import * as cheerio from 'cheerio';
@@ -13,9 +14,24 @@ import { logToolExecution } from '../utils/logger.js';
 import { withCache, buildCacheKey } from '../utils/cache.js';
 import { isValidUrl, normalizeUrl } from '../utils/validators.js';
 import { DEFAULT_TIMEOUTS, USER_AGENT } from '../config/defaults.js';
-import { SsrfBlockedError, assertHostAllowed, assertUrlAllowed, createGuardedLookup } from '../utils/ssrf-guard.js';
+import { SsrfBlockedError, assertHostAllowed, assertUrlAllowed, createGuardedLookup, isPrivateAddress } from '../utils/ssrf-guard.js';
 
 const guardedLookup = createGuardedLookup();
+
+/** Same pooling as Node's global agents, with the guarded lookup. */
+const AGENT_OPTIONS = { lookup: guardedLookup, keepAlive: true, scheduling: 'lifo', timeout: 5000 } as const;
+
+/**
+ * Never pool a socket to a private address: a pooled socket skips the lookup, so it would keep an
+ * ALLOW_PRIVATE_URLS=true decision after the switch is turned off.
+ */
+function withoutPrivatePooling<T extends HttpAgent>(agent: T): T {
+  const keep = agent.keepSocketAlive.bind(agent) as (socket: Socket) => boolean;
+  // Fail closed: a socket whose peer address is unknown is not pooled either.
+  (agent as unknown as { keepSocketAlive: (socket: Socket) => boolean }).keepSocketAlive = socket =>
+    socket.remoteAddress !== undefined && !isPrivateAddress(socket.remoteAddress) && keep(socket);
+  return agent;
+}
 
 /**
  * HTTP client with default configuration.
@@ -31,8 +47,8 @@ export const httpClient = axios.create({
   validateStatus: () => true, // Don't throw on any status
   // Direct egress only: a proxy would resolve targets itself and bypass the guarded lookup.
   proxy: false,
-  httpAgent: new HttpAgent({ lookup: guardedLookup, keepAlive: true }),
-  httpsAgent: new HttpsAgent({ lookup: guardedLookup, keepAlive: true }),
+  httpAgent: withoutPrivatePooling(new HttpAgent(AGENT_OPTIONS)),
+  httpsAgent: withoutPrivatePooling(new HttpsAgent(AGENT_OPTIONS)),
   beforeRedirect: (options: Record<string, unknown>) => {
     assertHostAllowed(String(options.hostname ?? ''));
   },
