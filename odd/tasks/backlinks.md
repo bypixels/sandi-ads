@@ -72,7 +72,7 @@ drafts in the dashboard inbox with human approval. Never sends, never exchanges 
 | T2c | S6 (logging part), S28-S31 | `backlinks_list`: filter by status, flag links whose target on the site returns 404 | none | done (verify PASS) | see git log |
 | T3a | S2, S8, S32-S34 | Brave credential + rate limit + `search_web` | item 2 (new credential) | done (verify PASS) | see git log |
 | T3b | S2, S8, S32, S35-S38 | `mentions_find_unlinked` (reuses the polite fetch of `backlinks_verify`, extracted to `polite-fetch.ts`) | item 2 (fetches third-party pages) | done (verify FAIL B1, B2 -> fixed -> PASS) | see git log |
-| T4 | — | `geo_find_listicle_targets`: compose `geo_query_ai_search` citations into pages that list 2+ competitors but not the brand, ranked by how often AI cites them | none | pending | |
+| T4 | — | `geo_find_listicle_targets`: compose `geo_query_ai_search` citations into pages that list 2+ competitors but not the brand, ranked by how often AI cites them | none | parked: branch t4-listicles (3f8026c, local), depends on Perplexity (subscription) | 3f8026c (branch) |
 | T5 | S6 | `link_log` table + dashboard view: source, destination, anchor, date, type, recovered vs new, unlinked mentions | item 1 (migration) | pending | |
 | T6 | S3, S5 | Outreach drafts (kind `outreach`) in the existing drafts inbox: under 100 words, names the exact paragraph and the offered URL; approval required, never sent | none | pending | |
 | T7 | — | Weekly scheduled check running T1 + T3, creating signals and drafts for review | item 4 (scheduler) | pending | |
@@ -85,6 +85,8 @@ fall short), 10-13 (human work), 14 (S7).
 - L1 (user, verbatim): "Analiza para el proyecto 83 God-Mode SEO Backlink Tips to Automate with Claude in 2027 [...]" (article pasted from x.com).
 - L2 (user, verbatim): "Prosigue con un plan adecuado para el buen funcionamiento"
 - L3 (user decisions): see S1-S3.
+- L27 (user, verbatim): "Pasa directo al t4" — T3b review follow-ups deferred.
+- L28 (user, verbatim): "Omitamos de momento cualquier api de suscripción" — T4 (Perplexity) parked on local branch t4-listicles (3f8026c), not merged; its spec S39-S42 lives on that branch. Next steps T5-T7 use no subscription API.
 - L26 (evidence): T3b re-verify PASS (2 MB page 439 ms; verify differential identical). Added deep-nesting and block-boundary tests; each page parsed once for text and links. Open: deeply nested pages slow in the HTML parser itself (pre-existing), Mi<br>Marca treated as two blocks by design, text/plain treated as HTML.
 - L25 (evidence): T3b re-verify: B1 fixed, verify differential identical (trailing-dot cases improved); new blocker B2 caused by the fix: cheerio .after() per block element was quadratic (500k <br>, 2 MB: 113 s). Fixed with a single-pass, stack-based text walk over <body> (same page: 0.5 s). Added tests: linear-time page, no marker leak in snippets, digit boundaries (3M), noscript/template ignored, title-only is not a mention.
 - L24 (evidence): T3b verifier: verify.ts refactor IDENTICAL to HEAD on 25 scenarios; B1 a result redirecting to a site subdomain was followed (S36) -> politeGet takes a host predicate (verify: exact host, mentions: host or subdomain). Applied: default brand capped at 100 chars, whole-word matching, block elements separated by an invisible break (no run-together words, no brand spanning paragraphs), #fragment ignored, trailing-dot host treated as the site. Open: non-HTML 2xx classified like HTML.
