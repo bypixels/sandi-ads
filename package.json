@@ -65,9 +65,9 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.91.1",
-    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "aws4fetch": "^1.0.20",
-    "axios": "^1.7.7",
+    "axios": "^1.22.0",
     "bottleneck": "^2.19.5",
     "cheerio": "^1.0.0",
     "dotenv": "^16.4.5",

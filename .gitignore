@@ -50,3 +50,8 @@ temp/
 .sandi-ads-credentials.enc.legacy.bak
 .env.bak
 .env.*.bak
+
+# Client data and generated reports (NEVER commit these)
+.website-ops-sites.json.imported
+competitor-profiles/
+reporte-*.html
