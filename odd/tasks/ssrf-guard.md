@@ -23,7 +23,7 @@ browsers (SSL, ports, screenshots, Lighthouse) and direct `axios`/`fetch` caller
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T2 | S8-S12 | RED tests: parent inline; implementation: `gentle-ai-worker`; check: `gentle-ai-verify` (Risk: item 2) + native review | in progress | |
+| T2 | S8-S12 | RED tests + implementation: parent inline (worker down, session approval); check: `gentle-ai-verify` PASS + native review approved (review-2a6076426d0ecf49) | done | 25261fa |
 | T1 | S1-S7 | RED tests: parent inline (`tests/unit/ssrf-guard.test.ts`); implementation: parent inline (worker unavailable, user approved); check: `gentle-ai-verify` PASS + native review approved (lineage review-11617ad824e1ed8f) | done | df7d6de |
 
 Implementation contract the tests pin: new module `src/utils/ssrf-guard.ts` exporting
@@ -40,4 +40,5 @@ hook for redirect hops.
 - L3 (user, verbatim): "Si" — in reply to "¿Hago el commit y seguimos con el punto 3 (filtro anti-SSRF)?"
 - L4 (user decisions): "Bloquear + interruptor (recomendado)"; "Cliente central primero (recomendado)".
 - L6 (user, verbatim): "No uso server proxy" — in reply to "¿Usás el servidor detrás de un proxy? Si no, recomiendo un commit corto de endurecimiento [...]".
+- L7 (evidence): T2 review advisories (non-blocking): keepAlive agents lack the 5 s idle `timeout` of Node's global agents (possible ECONNRESET on reused idle sockets); pooled sockets keep a DNS-name guard decision if ALLOW_PRIVATE_URLS is toggled at runtime.
 - L5 (evidence): gentle-ai-worker failed twice-pattern with provider `invalid_request`; user chose "Implementalo vos (recomendado)". Verifier PASS S1-S7. Native review advisories (non-blocking): HTTP(S)_PROXY bypass/regression, keepAlive lost on new agents, no https end-to-end test, tests sensitive to ambient ALLOW_PRIVATE_URLS, empty resolver answer throws, NAT64/6to4 not classified.
