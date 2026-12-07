@@ -218,6 +218,11 @@ async function visitPage(start: string, siteHost: string, robotsFor: (origin: st
     }
     const redirect = redirectTarget(res, current);
     if (redirect && 'invalid' in redirect) return { status: 'unreachable', links: [], lastError: redirect.invalid };
+    // An expired or merged linking domain that now forwards to the client is not a backlink: its
+    // own navigation links would otherwise count as live. The client's site is never requested.
+    if (redirect && bareHost(redirect.next) === siteHost) {
+      return { status: 'lost', links: [], lastError: 'Linking page now redirects to the site itself' };
+    }
     if (redirect) {
       if (hop >= MAX_HOPS) return { status: 'unreachable', links: [], lastError: new TooManyRedirectsError().message };
       current = redirect.next;

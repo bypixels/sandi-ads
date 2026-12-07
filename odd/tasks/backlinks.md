@@ -67,6 +67,7 @@ fall short), 10-13 (human work), 14 (S7).
 - L1 (user, verbatim): "Analiza para el proyecto 83 God-Mode SEO Backlink Tips to Automate with Claude in 2027 [...]" (article pasted from x.com).
 - L2 (user, verbatim): "Prosigue con un plan adecuado para el buen funcionamiento"
 - L3 (user decisions): see S1-S3.
+- L18 (evidence): T2b2 native review approved (review-3cccaa29ffaa70d3). Follow-up: a linking page that redirects onto the client's own host is `lost` ("Linking page now redirects to the site itself") and the client site is never requested (R3-001); test pins the exact processed count on stop (R3-004).
 - L17 (evidence): T2b2 verifier FAIL: B1 malformed/non-http redirect Location aborted the whole run (new URL outside try); B2 anchor slice split a surrogate pair, Postgres rejects it (confirmed read-only: SELECT '"\ud83d"'::jsonb -> invalid input syntax for type json). Fixed: redirect target validated (invalid or non-http(s) -> page unreachable; on robots.txt -> not checked); truncation by code points.
 - L16 (user, verbatim): "Resuelve" the five review points of T2b (see S27).
 - L15 (evidence): T2b re-verify PASS (S22-S26). N1: worst case with a crafted 500 KB robots.txt is ~1 ms per path character per page (bounded, not linear) - wording corrected. Open: N2 robots redirect to blocked host reads as 'could not be read'; N3 spaces in rules not encoded; A5, A6.

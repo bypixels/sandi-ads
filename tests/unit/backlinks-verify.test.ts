@@ -86,6 +86,7 @@ let maxInFlight = 0;
 let robotsBody = 'User-agent: *\nDisallow: /private\n';
 let robotsStatus = 200;
 let robotsRedirect: string | null = null;
+let redirectOverride: Record<string, string> = {};
 
 const page = (body: string) => `<html><body>${body}</body></html>`;
 
@@ -118,6 +119,7 @@ beforeAll(async () => {
         '/redir-bad': 'http://[', '/redir-js': 'javascript:alert(1)', '/redir-file': 'file:///etc/passwd',
         '/redir-mailto': 'mailto:a@b.example', '/redir-nohost': 'http://',
       };
+      Object.assign(redirects, redirectOverride);
       if (redirects[req.url ?? '']) { res.writeHead(301, { Location: redirects[req.url ?? ''] }); res.end(); return; }
       if (req.url === '/gone') { res.writeHead(404); res.end(); return; }
       if (req.url === '/error') { res.writeHead(500); res.end(); return; }
@@ -143,6 +145,7 @@ afterEach(() => {
   robotsBody = 'User-agent: *\nDisallow: /private\n';
   robotsStatus = 200;
   robotsRedirect = null;
+  redirectOverride = {};
 });
 
 const rows = (...paths: string[]) => paths.map((p, i) => ({ id: `id-${i}`, sourceUrl: `${origin}${p}` }));
@@ -155,11 +158,16 @@ describe('backlinks_verify hardening (S27)', () => {
     robotsBody = '';
     mocks.nextToVerify.mockResolvedValueOnce(rows(...Array.from({ length: 12 }, (_, i) => `/slow/${i}`)));
     let calls = 0;
+    let succeeded = 0;
     mocks.saveVerification.mockImplementation(async () => {
       calls++;
       if (calls === 2) throw new Error('connection terminated');
+      succeeded++;
     });
-    await expect(run({ limit: 12 })).rejects.toThrow(/stopped after \d+ of 12 pages.*connection terminated/i);
+    const err = await run({ limit: 12 }).catch((e: unknown) => e as Error);
+    expect(err.message).toMatch(/stopped after \d+ of 12 pages.*connection terminated/i);
+    // The reported count is exactly the pages whose result was saved (in-flight pages included).
+    expect(Number(/after (\d+) of/.exec(err.message)?.[1])).toBe(succeeded);
     const pagesAtFailure = hits.filter(h => h.startsWith('/slow/')).length;
     expect(pagesAtFailure).toBeLessThanOrEqual(5);
     await new Promise(resolve => setTimeout(resolve, 300));
@@ -233,6 +241,17 @@ describe('backlinks_verify hardening (S27)', () => {
     expect(link.anchor.endsWith('😀')).toBe(true);
     expect([...link.rel]).toHaveLength(100);
     expect(() => JSON.parse(JSON.stringify(saved()['id-0'].links))).not.toThrow();
+  });
+
+  it('a linking page that now redirects onto the site itself is lost, not live (R3-001)', async () => {
+    const siteOrigin = origin.replace('127.0.0.1', 'localhost');
+    mocks.getSite.mockResolvedValueOnce({ id: SITE, name: 'Client', primaryUrl: `${siteOrigin}/`, bindings: {} });
+    redirectOverride = { '/expired-domain': `${siteOrigin}/two` };
+    mocks.nextToVerify.mockResolvedValueOnce(rows('/expired-domain'));
+    const out = await run();
+    expect(out).toMatchObject({ checked: 1, live: 0, lost: 1 });
+    expect(saved()['id-0']).toMatchObject({ status: 'lost', links: [], lastError: expect.stringContaining('redirects to the site itself') });
+    expect(hits).not.toContain('/two');
   });
 
   it('robots.txt token comes from the generic User-Agent (WebsiteOpsMCP)', async () => {
