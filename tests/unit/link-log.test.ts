@@ -39,8 +39,8 @@ describe('backlinks_log_link (S44, S45)', () => {
     });
     expect(mocks.upsert).toHaveBeenCalledWith(SITE, {
       sourceUrl: 'https://blog.example/post', targetUrl: 'https://mi-marca.example/guia', kind: 'new',
-      anchor: 'Guía completa', rel: 'nofollow', tactic: null, acquiredOn: today(), notes: null,
-    });
+      anchor: 'Guía completa', rel: 'nofollow', tactic: null, acquiredOn: null, notes: null,
+    }, today());
     expect(out).toMatchObject({ created: true, entry: { id: 'e1', kind: 'new' } });
   });
 
@@ -63,9 +63,22 @@ describe('backlinks_log_link (S44, S45)', () => {
     await expect(log({ sourceUrl: 'https://a.example/', kind: 'mention', acquiredOn: after })).rejects.toThrow('acquiredOn');
   });
 
+  it('keeps line breaks in notes while trimming them (R3-notes)', async () => {
+    await log({ sourceUrl: 'https://a.example/', kind: 'mention', notes: '  línea 1\n  línea 2  ' });
+    expect(mocks.upsert.mock.calls[0][1].notes).toBe('línea 1\n  línea 2');
+  });
+
+  it.each([['sourceUrl'], ['targetUrl']])('caps %s at 2048 characters in the schema (R4)', field => {
+    const long = `https://a.example/${'x'.repeat(2048)}`;
+    const input = { siteId: SITE, sourceUrl: 'https://a.example/', kind: 'new', targetUrl: 'https://mi-marca.example/', [field]: long };
+    expect(backlinksLogLinkTool.inputSchema.safeParse(input).success).toBe(false);
+  });
+
   it('passes omitted optional fields as null so a re-log keeps stored values (A2)', async () => {
     await log({ sourceUrl: 'https://a.example/', kind: 'new', targetUrl: 'https://mi-marca.example/x', acquiredOn: '2026-11-30' });
-    expect(mocks.upsert.mock.calls[0][1]).toMatchObject({ anchor: null, rel: null, tactic: null, notes: null });
+    expect(mocks.upsert.mock.calls[0][1]).toMatchObject({ anchor: null, rel: null, tactic: null, notes: null, acquiredOn: '2026-11-30' });
+    await log({ sourceUrl: 'https://a.example/', kind: 'new', targetUrl: 'https://mi-marca.example/x' });
+    expect(mocks.upsert.mock.calls[1][1].acquiredOn).toBeNull();
   });
 
   it('logs an unlinked mention without a target (S43, S45)', async () => {

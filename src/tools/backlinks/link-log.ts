@@ -18,7 +18,9 @@ const TACTICS = ['broken-link', 'unlinked-mention', 'listicle', 'resource-page',
 
 /** Shape-level date check (real calendar validity is checked in the handler). */
 const ISO_DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-const httpUrl = z.string().url().regex(/^https?:\/\//i, 'must be an http(s) URL');
+/** Long tracking URLs would exceed Postgres' index row size; reject them with a clear message. */
+const MAX_URL_CHARS = 2048;
+const httpUrl = z.string().max(MAX_URL_CHARS).url().regex(/^https?:\/\//i, 'must be an http(s) URL');
 
 function todayIso(): string {
   const d = new Date();
@@ -53,6 +55,12 @@ function cleanText(value: string | undefined): string | null {
   return text === '' ? null : text;
 }
 
+/** Notes keep their line breaks; only surrounding whitespace is trimmed. */
+function cleanNotes(value: string | undefined): string | null {
+  const text = (value ?? '').trim();
+  return text === '' ? null : text;
+}
+
 async function resolveSite(siteId: string): Promise<Site> {
   const pinned = getPinnedSiteId()?.trim().toLowerCase();
   if (pinned && siteId.toLowerCase() !== pinned) {
@@ -71,7 +79,8 @@ const logSchema = z.object({
   anchor: z.string().max(300).optional().describe('Anchor text (kept when re-logging without it)'),
   rel: z.string().max(100).optional().describe('rel attribute, e.g. nofollow, sponsored, ugc (kept when re-logging without it)'),
   tactic: z.enum(TACTICS).optional().describe('How it was earned (default: other; kept when re-logging)'),
-  acquiredOn: z.string().regex(ISO_DATE, 'must be YYYY-MM-DD').optional().describe('Date earned (default: today)'),
+  acquiredOn: z.string().regex(ISO_DATE, 'must be YYYY-MM-DD').optional()
+    .describe('Date earned (default: today for a new entry; kept when re-logging without it)'),
   notes: z.string().max(500).optional().describe('Free notes (kept when re-logging without them)'),
 });
 
@@ -97,8 +106,8 @@ export const backlinksLogLinkTool: ToolDefinition<LogInput, { entry: LinkLogEntr
     if (input.targetUrl && bareHost(input.targetUrl) !== siteHost) {
       throw MCPError.validationError('targetUrl must be a page of the site');
     }
-    const acquiredOn = input.acquiredOn ?? todayIso();
-    if (!isRealDate(acquiredOn) || acquiredOn > latestTodayIso()) {
+    const acquiredOn = input.acquiredOn ?? null;
+    if (acquiredOn !== null && (!isRealDate(acquiredOn) || acquiredOn > latestTodayIso())) {
       throw MCPError.validationError('acquiredOn must be a real date, not in the future');
     }
 
@@ -110,8 +119,8 @@ export const backlinksLogLinkTool: ToolDefinition<LogInput, { entry: LinkLogEntr
       rel: cleanText(input.rel),
       tactic: (input.tactic ?? null) as LinkTactic | null,
       acquiredOn,
-      notes: cleanText(input.notes),
-    });
+      notes: cleanNotes(input.notes),
+    }, todayIso());
   },
 };
 

@@ -46,9 +46,13 @@ it.skipIf(!enabled)('PostgreSQL: link_log upsert per source/target, mention uniq
     expect(again.entry).toMatchObject({ id: first.entry.id, kind: 'recovered', tactic: 'broken-link', anchor: 'A', acquiredOn: '2026-11-02' });
     expect(first.entry.tactic).toBe('other');
 
-    // Omitted optional fields keep their stored values on a re-log (A2).
-    const kept = await linkLogStore.upsert(siteA, { ...base, sourceUrl: 'https://a.example/1', targetUrl: 'https://it.example/x', kind: 'recovered', acquiredOn: '2026-11-02' });
-    expect(kept.entry).toMatchObject({ tactic: 'broken-link', anchor: 'A' });
+    // Omitted optional fields, including the date, keep their stored values on a re-log (A2, R3).
+    const kept = await linkLogStore.upsert(siteA, { ...base, sourceUrl: 'https://a.example/1', targetUrl: 'https://it.example/x', kind: 'recovered', acquiredOn: null }, '2026-12-05');
+    expect(kept.entry).toMatchObject({ tactic: 'broken-link', anchor: 'A', acquiredOn: '2026-11-02' });
+    // A new entry without a date gets the fallback date.
+    const dated = await linkLogStore.upsert(siteA, { ...base, sourceUrl: 'https://fallback.example/', targetUrl: null, kind: 'mention', acquiredOn: null }, '2026-11-06');
+    expect(dated.entry.acquiredOn).toBe('2026-11-06');
+    await pool.query(`DELETE FROM link_log WHERE source_url = 'https://fallback.example/'`);
 
     // Mentions (no target) are unique per source too.
     expect((await linkLogStore.upsert(siteA, { ...base, sourceUrl: 'https://m.example/', targetUrl: null, kind: 'mention', acquiredOn: '2026-11-03' })).created).toBe(true);
