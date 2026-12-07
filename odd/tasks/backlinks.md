@@ -47,6 +47,7 @@ fall short), 10-13 (human work), 14 (S7).
 - L1 (user, verbatim): "Analiza para el proyecto 83 God-Mode SEO Backlink Tips to Automate with Claude in 2027 [...]" (article pasted from x.com).
 - L2 (user, verbatim): "Prosigue con un plan adecuado para el buen funcionamiento"
 - L3 (user decisions): see S1-S3.
+- L9 (user, verbatim): "Realiza commit and push y continua con el resto de ajustes" — pushed 91a2f11..99cda7c; review advisories of 99cda7c: RE2 scan now skips character classes (R3-001/R4), S15 test asserts <=5 and >1 (R3-003), (?i:...) relies on engines node >=24 (R3-002).
 - L8 (evidence): T1b verifier PASS; follow-up: RE2 check skips escaped pairs so `\(?=` and `\\1` stay valid.
 - L7 (user, verbatim): "si" — approving the short commit for the T1 review advisories (R3-serial-full-body, R3-regex-dialect, R3-coverage-redirect-no-location, R3-pooling-test-wallclock).
 - L6 (evidence): re-verification PASS (S1, S4, S8-S13). N1: refinements hid field types/defaults from the MCP schema, so the regex check moved into the handler.

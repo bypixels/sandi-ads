@@ -285,18 +285,21 @@ describe('backlinks_broken_from_ga4', () => {
     const rows: Row[] = Array.from({ length: 10 }, (_, i) => [`/slow/${i}`, '404', 'https://a.example/', 100 - i]);
     runReport.mockResolvedValueOnce(report(rows)).mockResolvedValueOnce(pagesReport([]));
     const out = await run({});
-    expect(maxInFlight).toBe(5);
+    // Bounded (never above 5) and parallel (more than 1), without depending on exact timing.
+    expect(maxInFlight).toBeLessThanOrEqual(5);
+    expect(maxInFlight).toBeGreaterThan(1);
     expect(out.items.map(i => i.path)).toEqual(rows.map(r => r[0]));
     expect(out.summary.broken).toBe(10);
   });
 
-  it.each(['(?=404)', '(?!x)404', '(?<=a)404', '(?<!a)404', '(a)\\1', '(?<n>a)\\k<n>'])(
+  it.each(['(?=404)', '(?!x)404', '(?<=a)404', '(?<!a)404', '(a)\\1', '(?<n>a)\\k<n>', '[(?=](?=x)', '[a]\\1'])(
     'rejects RE2-unsupported pattern %s before any GA4 call (S16)', async pattern => {
       await expect(run({ notFoundTitlePattern: pattern })).rejects.toThrow('notFoundTitlePattern must be a valid regular expression');
       expect(runReport).not.toHaveBeenCalled();
     });
 
-  it.each(['\\d+', '\\(404\\)', '[?!]', 'a|b', '(?:404)', '(?i:404)', '\\(?=', '\\\\1'])(
+  // `(?i:404)` needs inline modifier groups, available on the Node >= 24 that package.json requires.
+  it.each(['\\d+', '\\(404\\)', '[?!]', 'a|b', '(?:404)', '(?i:404)', '\\(?=', '\\\\1', '[(?=]', '[^(?!]404', '[\\](?=]'])(
     'accepts RE2-valid pattern %s, including escaped look-alikes (S16)', async pattern => {
       runReport.mockResolvedValueOnce(report([])).mockResolvedValueOnce(pagesReport([]));
       await expect(run({ notFoundTitlePattern: pattern })).resolves.toMatchObject({ items: [] });

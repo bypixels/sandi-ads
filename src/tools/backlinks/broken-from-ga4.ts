@@ -22,14 +22,28 @@ const MIN_SUGGESTION_SCORE = 0.3;
 const GA4_ROW_LIMIT = '10000';
 
 /**
- * GA4 filters use RE2, which has no lookaround and no backreferences. Escaped pairs are consumed
- * first so a literal such as `\(?=` or `\\1` is not mistaken for one.
+ * GA4 filters use RE2, which has no lookaround and no backreferences. The scan skips escaped
+ * characters and the inside of character classes, so literals such as `\(?=`, `\\1` or `[(?=]`
+ * are not mistaken for those constructs.
  */
-const RE2_UNSUPPORTED = /\\(?:[1-9]|k<)|\(\?<?[=!]|\\./g;
-
 function usesRe2UnsupportedSyntax(pattern: string): boolean {
-  for (const [match] of pattern.matchAll(RE2_UNSUPPORTED)) {
-    if (/^\\(?:[1-9]|k<)$/.test(match) || match.startsWith('(?')) return true;
+  let inClass = false;
+  for (let i = 0; i < pattern.length; i++) {
+    const char = pattern[i];
+    if (char === '\\') {
+      const next = pattern[i + 1] ?? '';
+      if (!inClass && (/[1-9]/.test(next) || (next === 'k' && pattern[i + 2] === '<'))) return true;
+      i++; // the escaped character is a literal
+    } else if (inClass) {
+      if (char === ']') inClass = false;
+    } else if (char === '[') {
+      inClass = true;
+      // A ']' right after '[' or '[^' is a literal member, not the end of the class.
+      if (pattern[i + 1] === '^') i++;
+      if (pattern[i + 1] === ']') i++;
+    } else if (char === '(' && /^\(\?<?[=!]/.test(pattern.slice(i, i + 4))) {
+      return true;
+    }
   }
   return false;
 }
