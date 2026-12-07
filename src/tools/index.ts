@@ -85,6 +85,7 @@ import { redditTools } from './reddit/index.js';
 import { codingTools } from './coding/index.js';
 import { videoTools } from './video/index.js';
 import { metaTools } from './meta/index.js';
+import { backlinksTools } from './backlinks/index.js';
 
 /**
  * Register every known tool into the global registry. Idempotent —
@@ -111,6 +112,7 @@ export function registerAllTools(): void {
     ...codingTools,
     ...videoTools,
     ...metaTools,
+    ...backlinksTools,
   ];
   for (const tool of all) registerTool(tool);
 }
@@ -133,6 +135,7 @@ export {
   redditTools,
   codingTools,
   videoTools,
+  backlinksTools,
   metaTools,
 };
 

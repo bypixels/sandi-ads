@@ -15,11 +15,19 @@ drafts in the dashboard inbox with human approval. Never sends, never exchanges 
 - S7. Article rule (verbatim): "Google counts heavy link swapping and automated link services as spam" — tactic 14 (link exchanges) is out of scope.
 - S8. Every new outbound request uses the guarded `httpClient` (SSRF guard) and sends no personal data (name, email, project or client names, local paths) in headers, URLs or payloads.
 
+### T1 detail: `backlinks_broken_from_ga4`
+
+- S9. Input: `propertyId`, `siteUrl` (absolute http(s) URL), `days` (1-365, default 90), `notFoundTitlePattern` (case-insensitive regex, default `404|not found|no encontrad`), `limit` (1-200, default 50). Invalid input is rejected by the schema; a pattern that is not a valid regex is rejected by the tool before any GA4 call. The exposed MCP schema keeps field types and defaults.
+- S10. One GA4 `runReport` over `${days}daysAgo..today` with dimensions `pagePath`, `pageTitle`, `pageReferrer`, metric `screenPageViews`, filtered by `pageTitle` matching the pattern. Rows whose referrer is empty or on the site's own host (ignoring a leading `www.`) are dropped; the rest are grouped per `pagePath` with each referrer URL and its views, sorted by total views, cut to `limit`. Both GA4 reports are ordered by `screenPageViews` descending so the 10000-row cap drops the least visited rows.
+- S11. Each broken path is requested once on `siteUrl` without following redirects: 404/410 -> `broken`; 301/302/307/308 -> `redirected` with `location`; 2xx -> `live`; anything else -> `unknown`; a request error (including the SSRF block) -> `unreachable` with the error message. Referrer sites are never requested. A GA4 path that does not resolve to `siteUrl`'s own origin (protocol-relative `//host`, absolute URLs, backslashes) is never requested and is reported `unreachable` with an `outside siteUrl` error (GA4 paths can be spoofed).
+- S12. A second GA4 report lists live pages (same window, titles not matching the pattern). For each item the suggestion is the live page with the highest path-token similarity (Jaccard over lowercase tokens split on `/ - _ .`), only if the score is at least 0.3; never the homepage (`/` or `/index.*`, `/default.*`, `/home`) (S4), never another broken path; otherwise `null`.
+- S13. Output: `{ siteUrl, days, items: [{ path, status, location?, error?, totalViews, referrers: [{ url, views }], suggestedRedirect: { path, score } | null }], summary: { broken, redirected, live, unknown, unreachable } }`. The tool is read-only (not mutating) and registered.
+
 ## Tasks (proposed order; each is one reviewable work-unit commit)
 
 | ID | Specs | What | Risk | Status | Commit |
 |---|---|---|---|---|---|
-| T1 | S1, S4 | `backlinks_broken_from_ga4`: GA4 report of 404 pages (per-site title/path pattern) with external `pageReferrer`; verify each with `seo_redirect_check`; propose a 301 map to the closest page, never the homepage | none | pending | |
+| T1 | S1, S4, S8-S13 | `backlinks_broken_from_ga4`: GA4 report of 404 pages (per-site title/path pattern) with external `pageReferrer`; verify each with `seo_redirect_check`; propose a 301 map to the closest page, never the homepage | none | in progress | |
 | T2 | S1, S6 | GSC "Links" CSV import (dashboard upload) into a new Postgres `backlinks` table; tool `backlinks_check_targets` flags linked targets that 404 | item 1 (new table + migration) | pending | |
 | T3 | S2, S8 | Brave Search client + `search_web` tool (API key in the credential store, rate limited); `mentions_find_unlinked` searches `"brand" -site:domain`, fetches each result and reports mentions without a link | item 2 (new credential) | pending | |
 | T4 | — | `geo_find_listicle_targets`: compose `geo_query_ai_search` citations into pages that list 2+ competitors but not the brand, ranked by how often AI cites them | none | pending | |
@@ -35,3 +43,6 @@ fall short), 10-13 (human work), 14 (S7).
 - L1 (user, verbatim): "Analiza para el proyecto 83 God-Mode SEO Backlink Tips to Automate with Claude in 2027 [...]" (article pasted from x.com).
 - L2 (user, verbatim): "Prosigue con un plan adecuado para el buen funcionamiento"
 - L3 (user decisions): see S1-S3.
+- L6 (evidence): re-verification PASS (S1, S4, S8-S13). N1: refinements hid field types/defaults from the MCP schema, so the regex check moved into the handler.
+- L5 (evidence): T1 verifier FAIL: B1 GA4 path `//evil/x` sent the check to another host (false `live`); B2 regex `(` accepted. Advisories: `/index.html` suggested as target, a test made a real request to example.com, 10000-row cap without ordering.
+- L4 (user, verbatim): "Avanza" — approving "el commit corto del punto 1 y luego T1 del plan de backlinks".
