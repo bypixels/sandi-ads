@@ -17,9 +17,12 @@ import { parseGscLinksCsv } from './gsc-csv.js';
 
 const log = createServiceLogger('backlinks');
 
+/** ~100,000 rows of long URLs; the schema rejects anything larger before parsing. */
+const MAX_CSV_CHARS = 20_000_000;
+
 const schema = z.object({
   siteId: z.string().uuid().describe('Site (client) ID the backlinks belong to'),
-  csv: z.string().min(1).describe('Text of the Search Console "Latest links" (or "More sample links") CSV export'),
+  csv: z.string().min(1).max(MAX_CSV_CHARS).describe('Text of the Search Console "Latest links" (or "More sample links") CSV export'),
 });
 
 type Input = z.infer<typeof schema>;
@@ -43,8 +46,8 @@ export const backlinksImportGscCsvTool: ToolDefinition<Input, Output> = {
   inputSchema: schema,
 
   async handler(input): Promise<Output> {
-    const pinned = getPinnedSiteId()?.trim();
-    if (pinned && input.siteId !== pinned) {
+    const pinned = getPinnedSiteId()?.trim().toLowerCase();
+    if (pinned && input.siteId.toLowerCase() !== pinned) {
       throw MCPError.validationError('This server is pinned to another site; use the pinned siteId');
     }
     const site = await sitesStore.get(input.siteId);

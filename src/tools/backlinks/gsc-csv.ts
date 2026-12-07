@@ -18,29 +18,37 @@ export interface ParsedGscLinks {
   duplicate: number;
 }
 
-/** RFC 4180 records: quoted fields, escaped quotes, delimiters and newlines inside quotes. */
+/**
+ * RFC 4180 records: quoted fields, escaped quotes, delimiters and newlines inside quotes. A quote
+ * only opens a quoted field at the start of a field; elsewhere it is a literal character. An
+ * unterminated quoted field rejects the file instead of silently swallowing the rows after it.
+ */
 function parseCsv(text: string, delimiter: string): string[][] {
   const records: string[][] = [];
   let record: string[] = [];
   let field = '';
   let quoted = false;
+  let atFieldStart = true;
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
     if (quoted) {
       if (char === '"' && text[i + 1] === '"') { field += '"'; i++; }
       else if (char === '"') quoted = false;
       else field += char;
-    } else if (char === '"') {
+    } else if (char === '"' && atFieldStart) {
       quoted = true;
+      atFieldStart = false;
     } else if (char === delimiter) {
-      record.push(field); field = '';
+      record.push(field); field = ''; atFieldStart = true;
     } else if (char === '\n' || char === '\r') {
       if (char === '\r' && text[i + 1] === '\n') i++;
-      record.push(field); records.push(record); record = []; field = '';
+      record.push(field); records.push(record); record = []; field = ''; atFieldStart = true;
     } else {
       field += char;
+      atFieldStart = false;
     }
   }
+  if (quoted) throw new Error('Unterminated quoted field: the file looks truncated or malformed');
   if (field !== '' || record.length > 0) { record.push(field); records.push(record); }
   return records.filter(r => r.some(cell => cell.trim() !== ''));
 }
@@ -66,21 +74,31 @@ function detectDelimiter(text: string): string {
   return header.includes(';') && !header.includes(',') ? ';' : ',';
 }
 
+function isRealIsoDate(text: string): boolean {
+  const ms = Date.parse(`${text}T00:00:00Z`);
+  return !Number.isNaN(ms) && Number(text.slice(0, 4)) >= 1 && new Date(ms).toISOString().slice(0, 10) === text;
+}
+
 /**
- * Real calendar ISO dates pass through (JS rolls 2026-02-30 over to March, Postgres rejects it,
- * so the round trip must match); other parseable text becomes the local calendar date.
+ * Dates become YYYY-MM-DD or null, never a value Postgres would reject:
+ * - ISO dates and ISO date-times keep the calendar date as written (no timezone shift), if real
+ *   (JS rolls 2026-02-30 over to March; Postgres rejects it).
+ * - Numeric day/month dates such as 03/11/2026 are ambiguous (US vs. Spanish order): null.
+ * - Other text (e.g. "Nov 3, 2026") is read as a local calendar date within years 1-9999.
  */
 function toIsoDate(value: string): string | null {
   const text = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-    const ms = Date.parse(`${text}T00:00:00Z`);
-    const valid = !Number.isNaN(ms) && Number(text.slice(0, 4)) >= 1 && new Date(ms).toISOString().slice(0, 10) === text;
-    return valid ? text : null;
-  }
+  if (!text) return null;
+  const iso = /^(\d{4}-\d{2}-\d{2})(?:[T ].*)?$/.exec(text);
+  if (iso) return isRealIsoDate(iso[1]) ? iso[1] : null;
+  // Ambiguous day/month order, and signed extended years (+010000-...) that shift across timezones.
+  if (/^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/.test(text) || /^[+-]\d/.test(text)) return null;
   const ms = Date.parse(text);
-  if (!text || Number.isNaN(ms)) return null;
+  if (Number.isNaN(ms)) return null;
   const d = new Date(ms);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const year = d.getFullYear();
+  if (year < 1 || year > 9999) return null;
+  return `${String(year).padStart(4, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 export function parseGscLinksCsv(text: string): ParsedGscLinks {

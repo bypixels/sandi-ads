@@ -27,8 +27,13 @@ it.skipIf(!enabled)('PostgreSQL: backlinks upsert, last_crawled only forward, st
   try {
     await pool.query(`CREATE SCHEMA ${schema}`);
     await pool.query(readFileSync(resolve('drizzle/0008_backlinks.sql'), 'utf-8'));
+    // Only the throwaway schema matters: public.backlinks may exist once the dashboard applied 0008.
     const located = await pool.query(`SELECT table_schema FROM information_schema.tables WHERE table_name = 'backlinks'`);
-    expect(located.rows.map(r => r.table_schema)).toEqual([schema]);
+    expect(located.rows.map(r => r.table_schema)).toContain(schema);
+    const resolved = await pool.query(
+      `SELECT n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = to_regclass('backlinks')`,
+    );
+    expect(resolved.rows.map(r => r.nspname)).toEqual([schema]);
     for (const id of [siteA, siteB]) {
       await pool.query('INSERT INTO sites (id, name, primary_url, bindings) VALUES ($1, $2, $3, $4)', [id, 'it', 'https://it.example/', {}]);
     }

@@ -74,6 +74,29 @@ describe('parseGscLinksCsv (S19)', () => {
     expect(parseGscLinksCsv(`Linking page,Last crawled\nhttps://a.example/,${date}\n`).rows).toEqual([{ sourceUrl: 'https://a.example/', lastCrawled: null }]);
   });
 
+  it('treats a quote inside an unquoted field as a literal character (S19)', () => {
+    expect(parseGscLinksCsv('Linking page\nhttps://a.example/x"y\nhttps://b.example/\n')).toEqual({
+      rows: [{ sourceUrl: 'https://a.example/x%22y', lastCrawled: null }, { sourceUrl: 'https://b.example/', lastCrawled: null }],
+      invalid: 0,
+      duplicate: 0,
+    });
+  });
+
+  it('rejects a file with an unterminated quoted field instead of swallowing rows (S19)', () => {
+    expect(() => parseGscLinksCsv('Linking page\n"https://a.example/\nhttps://b.example/\n')).toThrow('Unterminated quoted field');
+  });
+
+  it.each([
+    ['2026-11-03T23:30:00Z', '2026-11-03'],
+    ['2026-11-03 08:00', '2026-11-03'],
+    ['Nov 3, 2026', '2026-11-03'],
+    ['03/11/2026', null],
+    ['+010000-01-01', null],
+    ['-000001-01-01', null],
+  ])('reads date %s as %s, independent of the server timezone (S19)', (text, want) => {
+    expect(parseGscLinksCsv(`Linking page,Last crawled\nhttps://a.example/,"${text}"\n`).rows[0].lastCrawled).toBe(want);
+  });
+
   it('keeps a real leap day (S19)', () => {
     expect(parseGscLinksCsv('Linking page,Last crawled\nhttps://a.example/,2024-02-29\n').rows)
       .toEqual([{ sourceUrl: 'https://a.example/', lastCrawled: '2024-02-29' }]);
@@ -166,6 +189,15 @@ describe('backlinks_import_gsc_csv (S19-S21)', () => {
     await run({ csv: 'Linking page\nhttps://a.example/\n' });
     expect(a).not.toHaveBeenCalled();
     expect(b).not.toHaveBeenCalled();
+  });
+
+  it('accepts the pinned site in any letter case (S19)', async () => {
+    vi.stubEnv('SANDI_ADS_SITE_ID', SITE);
+    await expect(run({ siteId: SITE.toUpperCase(), csv: 'Linking page\nhttps://a.example/\n' })).resolves.toMatchObject({ inserted: 1 });
+  });
+
+  it('caps the csv size in the schema (S19)', () => {
+    expect(backlinksImportGscCsvTool.inputSchema.safeParse({ siteId: SITE, csv: 'x'.repeat(20_000_001) }).success).toBe(false);
   });
 
   it.each([[{ siteId: 'not-a-uuid' }], [{ csv: '' }]])('rejects invalid input %j', bad => {
