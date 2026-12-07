@@ -18,7 +18,7 @@ browsers (SSL, ports, screenshots, Lighthouse) and direct `axios`/`fetch` caller
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S1-S7 | RED tests: parent inline (`tests/unit/ssrf-guard.test.ts`); implementation: `gentle-ai-worker`; check: `gentle-ai-verify` (Risk: item 2) | in progress | |
+| T1 | S1-S7 | RED tests: parent inline (`tests/unit/ssrf-guard.test.ts`); implementation: parent inline (worker unavailable, user approved); check: `gentle-ai-verify` PASS + native review approved (lineage review-11617ad824e1ed8f) | done | df7d6de |
 
 Implementation contract the tests pin: new module `src/utils/ssrf-guard.ts` exporting
 `isPrivateAddress(ip: string): boolean`, `createGuardedLookup(resolve?: typeof dns.lookup)` (a
@@ -33,3 +33,4 @@ hook for redirect hops.
 - L2 (user, verbatim): "Inicia con 1 y 2 por favor" (1 = gitignore client data, 2 = upgrade MCP SDK and axios; committed in 6227da8)
 - L3 (user, verbatim): "Si" — in reply to "¿Hago el commit y seguimos con el punto 3 (filtro anti-SSRF)?"
 - L4 (user decisions): "Bloquear + interruptor (recomendado)"; "Cliente central primero (recomendado)".
+- L5 (evidence): gentle-ai-worker failed twice-pattern with provider `invalid_request`; user chose "Implementalo vos (recomendado)". Verifier PASS S1-S7. Native review advisories (non-blocking): HTTP(S)_PROXY bypass/regression, keepAlive lost on new agents, no https end-to-end test, tests sensitive to ambient ALLOW_PRIVATE_URLS, empty resolver answer throws, NAT64/6to4 not classified.
