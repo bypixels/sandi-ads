@@ -33,12 +33,10 @@ function isDraftStatus(value: string): value is DraftStatus {
   return (DRAFT_STATUSES as readonly string[]).includes(value);
 }
 
+/** Who decided: the authenticated role. A client-supplied header is never trusted for attribution. */
 function reviewerFromAuth(req: IncomingMessage): string | null {
-  // Best-effort: prefer X-Reviewer header if the UI sends one, otherwise the
-  // request's IP. Auth doesn't carry an identity in this codebase yet.
-  const headerName = req.headers['x-reviewer'];
-  if (typeof headerName === 'string' && headerName.trim()) return headerName.trim().slice(0, 120);
-  return null;
+  const auth = authenticateRequest(req);
+  return auth.authenticated && auth.role ? `dashboard:${auth.role}` : null;
 }
 
 export async function handleDraftsRoute(

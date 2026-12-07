@@ -95,7 +95,8 @@ export async function handleSettingsRoute(
   if (deleteMatch && req.method === 'DELETE') {
     const key = deleteMatch[1];
 
-    if (!CREDENTIAL_SCHEMA[key]) {
+    // Own keys only: `constructor`, `__proto__` and friends exist on every object.
+    if (!Object.hasOwn(CREDENTIAL_SCHEMA, key)) {
       sendJson(res, { error: `Unknown credential key: ${key}` }, 400);
       return true;
     }

@@ -19,30 +19,62 @@ import { handleCommandCenterRoute } from './routes/command-center.js';
 import { handleOAuthRoute } from './routes/oauth.js';
 import { authenticateRequest, authorizeEndpoint } from './auth.js';
 import { getDashboardHtml } from './ui/assets.js';
+import { DASHBOARD_DEFAULTS } from '../config/defaults.js';
 
 const log = createServiceLogger('dashboard-http');
 
-/** Get allowed CORS origin based on configuration */
+/** Ports the dashboard is reachable on: the one this request arrived on, and the configured one. */
+function dashboardPorts(req: IncomingMessage): string[] {
+  const configured = process.env.DASHBOARD_PORT || String(DASHBOARD_DEFAULTS.port);
+  const local = req.socket?.localPort;
+  return local ? [String(local), configured] : [configured];
+}
+
+/** The no-auth dev mode: DASHBOARD_AUTH_REQUIRED=false and no API key. Every request is admin there. */
+function isOpenDevMode(): boolean {
+  return process.env.DASHBOARD_AUTH_REQUIRED === 'false' && !process.env.DASHBOARD_API_KEY;
+}
+
+/**
+ * Only the dashboard's own origin gets CORS: same host names it is served on, same port. Never `*`,
+ * not even in dev mode, so another page in the operator's browser cannot read or drive the API.
+ */
 function getCorsOrigin(req: IncomingMessage): string {
-  // In dev mode (no auth required), allow any origin for convenience
-  if (process.env.DASHBOARD_AUTH_REQUIRED === 'false' && !process.env.DASHBOARD_API_KEY) {
-    return '*';
-  }
-  // In production, restrict to same-origin (the request's own origin or none)
   const origin = req.headers.origin;
-  if (origin) {
-    // Allow localhost origins (dashboard is accessed locally)
-    try {
-      const url = new URL(origin);
-      if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') {
-        return origin;
-      }
-    } catch {
-      // Invalid origin
-    }
+  if (!origin) return '';
+  try {
+    const url = new URL(origin);
+    const ownHost = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    const ownPort = dashboardPorts(req).includes(url.port || (url.protocol === 'https:' ? '443' : '80'));
+    return ownHost && ownPort && url.protocol === 'http:' ? origin : '';
+  } catch {
+    return '';
   }
-  // No CORS header = same-origin only
-  return '';
+}
+
+/** Hosts the dashboard answers to in open dev mode; anything else is a DNS-rebinding attempt. */
+function isAllowedHost(req: IncomingMessage): boolean {
+  const host = req.headers.host;
+  if (!host) return false;
+  const own = dashboardPorts(req).flatMap(port => [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`]);
+  const extra = (process.env.DASHBOARD_ALLOWED_HOSTS ?? '').split(',').map(h => h.trim().toLowerCase()).filter(Boolean);
+  return [...own, ...extra].includes(host.trim().toLowerCase());
+}
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * CSRF guard: a state-changing /api request without credentials must carry a content type a
+ * cross-origin page cannot send without a CORS preflight (JSON, or an image on /api/media). Requests
+ * with an Authorization or X-API-Key header are not affected (that header already forces one).
+ */
+function isCrossSiteWriteRisk(req: IncomingMessage, pathname: string): boolean {
+  if (SAFE_METHODS.has(req.method ?? 'GET')) return false;
+  if (req.headers.authorization || req.headers['x-api-key']) return false;
+  const type = String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+  if (type === 'application/json') return false;
+  // Image uploads are the only non-JSON body, and only on the media route.
+  return !(pathname === '/api/media' && type.startsWith('image/'));
 }
 
 /**
@@ -50,8 +82,22 @@ function getCorsOrigin(req: IncomingMessage): string {
  */
 export function createDashboardServer(): Server {
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    let url: URL;
+    try {
+      url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    } catch {
+      // A malformed Host or target must not throw outside the handler (it would crash or hang).
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Bad request' }));
+      return;
+    }
     const pathname = url.pathname;
+
+    if (isOpenDevMode() && !isAllowedHost(req)) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Host not allowed' }));
+      return;
+    }
 
     // CORS headers
     const corsOrigin = getCorsOrigin(req);
@@ -84,6 +130,13 @@ export function createDashboardServer(): Server {
           return;
         }
       }
+      // After authentication, so an anonymous request still gets 401.
+      if (pathname.startsWith('/api/') && isCrossSiteWriteRisk(req, pathname)) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'State-changing requests must send JSON (Content-Type: application/json)' }));
+        return;
+      }
+
       // SSE route (before other API routes since it's long-lived)
       if (pathname === '/api/sse') {
         const handled = handleSseRoute(req, res, pathname);
