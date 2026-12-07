@@ -35,7 +35,7 @@ export async function braveSearch(query: string, count: number, offset: number):
     });
   }
 
-  let data: { web?: { results?: Array<Partial<WebResult>> } };
+  let data: unknown;
   try {
     const res = await rateLimiter.execute('brave', () => guardedAxios.get(BRAVE_ENDPOINT, {
       params: { q: query, count, offset, text_decorations: false },
@@ -44,23 +44,28 @@ export async function braveSearch(query: string, count: number, offset: number):
       // Never follow a redirect: the key header would travel to whatever host it points to.
       maxRedirects: 0,
     }));
-    data = res.data ?? {};
+    data = res.data;
   } catch (error) {
     const status = (error as { response?: { status?: number } }).response?.status;
     if (status === 401 || status === 403) {
       throw MCPError.authError('Brave Search rejected the API key (check BRAVE_SEARCH_API_KEY)');
     }
     if (status === 429) throw MCPError.rateLimitError('brave');
-    throw MCPError.externalServiceError('brave', status ? `HTTP ${status}` : 'request failed');
+    // Redirects (never followed) and other client errors cannot succeed on retry; 5xx and network errors can.
+    const retryable = status === undefined || status >= 500;
+    throw MCPError.externalServiceError('brave', status ? `HTTP ${status}` : 'request failed', retryable);
   }
 
-  const results: unknown = data.web?.results ?? [];
+  // A body that is not a JSON object must never read as "no results" (callers infer "no mentions").
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw MCPError.externalServiceError('brave', 'unexpected response format');
+  }
+  const results: unknown = (data as { web?: { results?: unknown } }).web?.results ?? [];
   if (!Array.isArray(results)) throw MCPError.externalServiceError('brave', 'unexpected response format');
-  return (results as Array<Partial<WebResult>>).map(r => ({
-    title: String(r.title ?? ''),
-    url: String(r.url ?? ''),
-    description: String(r.description ?? ''),
-  }));
+  const text = (value: unknown) => (typeof value === 'string' ? value : '');
+  return results
+    .filter((r): r is Record<string, unknown> => !!r && typeof r === 'object')
+    .map(r => ({ title: text(r.title), url: text(r.url), description: text(r.description) }));
 }
 
 const schema = z.object({

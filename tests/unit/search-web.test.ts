@@ -103,6 +103,27 @@ describe('search_web (S33, S34)', () => {
     expect(err.code).toBe('EXTERNAL_SERVICE_ERROR');
   });
 
+  it.each([['an HTML string', '<html>oops</html>'], ['null', null], ['an array', []]])(
+    'treats a non-object body (%s) as an external service error, never as zero results', async (_kind, data) => {
+      get.mockResolvedValueOnce({ status: 200, data } as never);
+      const err = await run({ query: 'brand' }).catch((e: unknown) => e as MCPError);
+      expect(err).toBeInstanceOf(MCPError);
+      expect(err.code).toBe('EXTERNAL_SERVICE_ERROR');
+    });
+
+  it('skips non-object result entries and keeps only string fields', async () => {
+    get.mockResolvedValueOnce(brave([null, 'x', { title: { a: 1 }, url: 'https://a.example/', description: 5 }]) as never);
+    expect((await run({ query: 'brand' })).results).toEqual([{ title: '', url: 'https://a.example/', description: '' }]);
+  });
+
+  it.each([[302], [400], [422]])('maps HTTP %s to a non-retryable error', async status => {
+    const error = Object.assign(new Error(`status ${status}`), { isAxiosError: true, response: { status, data: {} } });
+    get.mockRejectedValueOnce(error as never);
+    const err = await run({ query: 'brand' }).catch((e: unknown) => e as MCPError);
+    expect(err.code).toBe('EXTERNAL_SERVICE_ERROR');
+    expect(err.retryable).toBe(false);
+  });
+
   it('accepts boundary inputs', () => {
     for (const ok of [{ query: 'x'.repeat(400) }, { query: 'a', count: 1 }, { query: 'a', count: 20 }, { query: 'a', offset: 9 }]) {
       expect(searchWebTool.inputSchema.safeParse(ok).success).toBe(true);

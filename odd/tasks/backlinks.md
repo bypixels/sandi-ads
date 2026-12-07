@@ -81,6 +81,7 @@ fall short), 10-13 (human work), 14 (S7).
 - L1 (user, verbatim): "Analiza para el proyecto 83 God-Mode SEO Backlink Tips to Automate with Claude in 2027 [...]" (article pasted from x.com).
 - L2 (user, verbatim): "Prosigue con un plan adecuado para el buen funcionamiento"
 - L3 (user decisions): see S1-S3.
+- L23 (evidence): T3a native review approved (review-680628c979066562). Follow-up: a non-object 2xx body is an error (never 'zero results'), non-object result entries skipped and fields kept only when strings, 3xx/4xx non-retryable.
 - L22 (evidence): T3a verifier PASS; applied A1 30 s timeout (a stalled connection blocked the 1-at-a-time limiter), A2 maxRedirects 0 (key header followed redirects), A3 malformed web.results -> EXTERNAL_SERVICE_ERROR.
 - L21 (user, verbatim): "Continuemos con T3"; privacy decision see S32. Brave API format confirmed from its docs (2026): GET /res/v1/web/search, X-Subscription-Token, count<=20, offset<=9, web.results[].
 - L20 (evidence): T2c verifier PASS; applied A1 same port only, A2 strip userinfo, A4 skip malformed links, A5 uncheckedTargets. Kept A3 (empty status list = all, optional filter). S6 recovered-vs-new counting stays with T5.
