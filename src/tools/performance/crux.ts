@@ -3,7 +3,7 @@
  */
 
 import { z } from 'zod';
-import axios from 'axios';
+import { guardedAxios } from '../base.js';
 import { createServiceLogger } from '../../utils/logger.js';
 import { MCPError, ErrorCode } from '../../types/errors.js';
 import type { ToolDefinition } from '../../types/tools.js';
@@ -99,7 +99,7 @@ export const cruxQueryTool: ToolDefinition<CrUXQueryInput, CrUXQueryOutput> = {
       requestBody.metrics = input.metrics;
     }
 
-    const response = await axios.post(
+    const response = await guardedAxios.post(
       `https://chromeuxreport.googleapis.com/v1/records:queryRecord?key=${apiKey}`,
       requestBody,
       { timeout: 30000 }
@@ -203,7 +203,7 @@ export const cruxHistoryTool: ToolDefinition<CrUXHistoryInput, CrUXHistoryOutput
       requestBody.metrics = input.metrics;
     }
 
-    const response = await axios.post(
+    const response = await guardedAxios.post(
       `https://chromeuxreport.googleapis.com/v1/records:queryHistoryRecord?key=${apiKey}`,
       requestBody,
       { timeout: 30000 }

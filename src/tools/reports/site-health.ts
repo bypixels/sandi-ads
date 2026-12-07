@@ -3,7 +3,7 @@
  */
 
 import { z } from 'zod';
-import axios from 'axios';
+import { guardedAxios } from '../base.js';
 import { createServiceLogger } from '../../utils/logger.js';
 import type { ToolDefinition } from '../../types/tools.js';
 import { ToolCategory } from '../../types/tools.js';
@@ -98,7 +98,7 @@ export const reportSiteHealthTool: ToolDefinition<SiteHealthReportInput, SiteHea
       let psiUrl = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(input.url)}&strategy=MOBILE&category=PERFORMANCE`;
       if (apiKey) psiUrl += `&key=${apiKey}`;
 
-      const psiResponse = await axios.get(psiUrl, { timeout: 120000 });
+      const psiResponse = await guardedAxios.get(psiUrl, { timeout: 120000 });
       const psiData = psiResponse.data;
 
       performanceScore = Math.round((psiData.lighthouseResult?.categories?.performance?.score || 0) * 100);
@@ -153,7 +153,7 @@ export const reportSiteHealthTool: ToolDefinition<SiteHealthReportInput, SiteHea
     const indexability = { status: 'unknown', issues: [] as string[] };
 
     try {
-      const pageResponse = await axios.get(input.url, { timeout: 30000 });
+      const pageResponse = await guardedAxios.get(input.url, { timeout: 30000 });
       const html = pageResponse.data;
 
       // Check meta tags
@@ -252,7 +252,7 @@ export const reportSiteHealthTool: ToolDefinition<SiteHealthReportInput, SiteHea
       }
 
       // Check security headers
-      const headersResponse = await axios.head(input.url, { timeout: 10000 });
+      const headersResponse = await guardedAxios.head(input.url, { timeout: 10000 });
       const responseHeaders = headersResponse.headers;
 
       let headerScore = 0;
@@ -309,7 +309,7 @@ export const reportSiteHealthTool: ToolDefinition<SiteHealthReportInput, SiteHea
       let psiUrl = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(input.url)}&strategy=MOBILE&category=ACCESSIBILITY`;
       if (apiKey) psiUrl += `&key=${apiKey}`;
 
-      const psiResponse = await axios.get(psiUrl, { timeout: 120000 });
+      const psiResponse = await guardedAxios.get(psiUrl, { timeout: 120000 });
       accessibilityScore = Math.round((psiResponse.data.lighthouseResult?.categories?.accessibility?.score || 0) * 100);
 
       if (accessibilityScore < 90) {

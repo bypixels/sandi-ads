@@ -5,7 +5,7 @@
  */
 
 import { z } from 'zod';
-import axios from 'axios';
+import { guardedAxios } from '../base.js';
 import { createServiceLogger } from '../../utils/logger.js';
 import type { ToolDefinition } from '../../types/tools.js';
 import { ToolCategory } from '../../types/tools.js';
@@ -76,7 +76,7 @@ export const screenshotTool: ToolDefinition<ScreenshotInput, ScreenshotOutput> =
         const strategy = device === 'desktop' ? 'DESKTOP' : 'MOBILE';
         const psiUrl = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(input.url)}&strategy=${strategy}&key=${psiApiKey}&category=PERFORMANCE`;
 
-        const psiResponse = await axios.get(psiUrl, { timeout: 60000 });
+        const psiResponse = await guardedAxios.get(psiUrl, { timeout: 60000 });
         const screenshot = psiResponse.data?.lighthouseResult?.audits?.['final-screenshot']?.details?.data;
 
         if (screenshot && typeof screenshot === 'string') {
@@ -98,7 +98,7 @@ export const screenshotTool: ToolDefinition<ScreenshotInput, ScreenshotOutput> =
         // Note: In production, you'd want to use a proper service like Puppeteer/Playwright
         const screenshotApiUrl = `https://api.screenshotmachine.com?key=free&url=${encodeURIComponent(input.url)}&dimension=${width}x${height}&format=${format}&delay=${input.delay || 1000}`;
 
-        const response = await axios.get(screenshotApiUrl, {
+        const response = await guardedAxios.get(screenshotApiUrl, {
           responseType: 'arraybuffer',
           timeout: 60000,
         });
@@ -119,7 +119,7 @@ export const screenshotTool: ToolDefinition<ScreenshotInput, ScreenshotOutput> =
       try {
         const urlboxUrl = `https://api.urlbox.io/v1/${urlboxApiKey}/png?url=${encodeURIComponent(input.url)}&width=${width}&height=${height}&full_page=${fullPage}`;
 
-        const response = await axios.get(urlboxUrl, {
+        const response = await guardedAxios.get(urlboxUrl, {
           responseType: 'arraybuffer',
           timeout: 60000,
           headers: {
@@ -140,7 +140,7 @@ export const screenshotTool: ToolDefinition<ScreenshotInput, ScreenshotOutput> =
     if (!imageData) {
       try {
         // Try to get og:image from the page
-        const pageResponse = await axios.get(input.url, {
+        const pageResponse = await guardedAxios.get(input.url, {
           timeout: 30000,
           headers: {
             'User-Agent': 'Mozilla/5.0 (compatible; WebsiteOpsMCP/1.0)',
@@ -154,7 +154,7 @@ export const screenshotTool: ToolDefinition<ScreenshotInput, ScreenshotOutput> =
           const ogImageUrl = ogImageMatch[1];
 
           // Fetch the og:image
-          const imageResponse = await axios.get(ogImageUrl, {
+          const imageResponse = await guardedAxios.get(ogImageUrl, {
             responseType: 'arraybuffer',
             timeout: 30000,
           });

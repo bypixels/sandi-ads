@@ -4,8 +4,7 @@
 
 import { z } from 'zod';
 import type { CheerioAPI } from 'cheerio';
-import axios from 'axios';
-import { defineTool, fetchHtml, validateUrlInput } from '../base.js';
+import { defineTool, fetchHtml, validateUrlInput, guardedAxios } from '../base.js';
 import { ToolCategory } from '../../types/tools.js';
 import { USER_AGENT } from '../../config/defaults.js';
 
@@ -120,7 +119,7 @@ async function checkLink(
   const start = Date.now();
 
   try {
-    const response = await axios.head(url, {
+    const response = await guardedAxios.head(url, {
       timeout,
       maxRedirects: 5,
       validateStatus: () => true,
@@ -131,7 +130,7 @@ async function checkLink(
 
     // Some servers don't support HEAD, fallback to GET
     if (response.status === 405 || response.status === 501) {
-      const getResponse = await axios.get(url, {
+      const getResponse = await guardedAxios.get(url, {
         timeout,
         maxRedirects: 5,
         validateStatus: () => true,

@@ -3,7 +3,7 @@
  */
 
 import { z } from 'zod';
-import axios from 'axios';
+import { guardedAxios } from '../base.js';
 import { createServiceLogger } from '../../utils/logger.js';
 import type { ToolDefinition } from '../../types/tools.js';
 import { ToolCategory } from '../../types/tools.js';
@@ -83,7 +83,7 @@ async function runPSI(url: string, strategy: 'mobile' | 'desktop', apiKey?: stri
     requestUrl += `&key=${apiKey}`;
   }
 
-  const response = await axios.get(requestUrl, { timeout: 120000 });
+  const response = await guardedAxios.get(requestUrl, { timeout: 120000 });
   return response.data;
 }
 
@@ -205,7 +205,7 @@ export const cwvReportTool: ToolDefinition<CWVReportInput, CWVReportOutput> = {
     // Add history if requested and CrUX API is available
     if (input.includeHistory && apiKey) {
       try {
-        const historyResponse = await axios.post(
+        const historyResponse = await guardedAxios.post(
           `https://chromeuxreport.googleapis.com/v1/records:queryHistoryRecord?key=${apiKey}`,
           { origin: new URL(input.url).origin },
           { timeout: 30000 }

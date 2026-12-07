@@ -3,7 +3,7 @@
  */
 
 import { z } from 'zod';
-import axios from 'axios';
+import { guardedAxios } from '../base.js';
 import * as cheerio from 'cheerio';
 import { createServiceLogger } from '../../utils/logger.js';
 import type { ToolDefinition } from '../../types/tools.js';
@@ -90,7 +90,7 @@ export const reportSeoAuditTool: ToolDefinition<SEOAuditReportInput, SEOAuditRep
     // Check robots.txt
     const robotsTxt = { status: 'unknown', issues: [] as string[] };
     try {
-      const robotsResponse = await axios.get(`${baseUrl}/robots.txt`, { timeout: 10000 });
+      const robotsResponse = await guardedAxios.get(`${baseUrl}/robots.txt`, { timeout: 10000 });
       if (robotsResponse.status === 200) {
         robotsTxt.status = 'present';
         const content = robotsResponse.data;
@@ -121,7 +121,7 @@ export const reportSeoAuditTool: ToolDefinition<SEOAuditReportInput, SEOAuditRep
 
     for (const sitemapUrl of sitemapUrls) {
       try {
-        const sitemapResponse = await axios.get(sitemapUrl, { timeout: 15000 });
+        const sitemapResponse = await guardedAxios.get(sitemapUrl, { timeout: 15000 });
         if (sitemapResponse.status === 200) {
           sitemap.status = 'present';
           const content = sitemapResponse.data;
@@ -184,7 +184,7 @@ export const reportSeoAuditTool: ToolDefinition<SEOAuditReportInput, SEOAuditRep
 
     // Analyze main page
     try {
-      const pageResponse = await axios.get(input.url, { timeout: 30000 });
+      const pageResponse = await guardedAxios.get(input.url, { timeout: 30000 });
       const $ = cheerio.load(pageResponse.data);
 
       // Title analysis
@@ -294,7 +294,7 @@ export const reportSeoAuditTool: ToolDefinition<SEOAuditReportInput, SEOAuditRep
     };
 
     try {
-      const pageResponse = await axios.get(input.url, { timeout: 30000 });
+      const pageResponse = await guardedAxios.get(input.url, { timeout: 30000 });
       const $ = cheerio.load(pageResponse.data);
 
       // Get text content
@@ -330,7 +330,7 @@ export const reportSeoAuditTool: ToolDefinition<SEOAuditReportInput, SEOAuditRep
     };
 
     try {
-      const pageResponse = await axios.get(input.url, { timeout: 30000 });
+      const pageResponse = await guardedAxios.get(input.url, { timeout: 30000 });
       const $ = cheerio.load(pageResponse.data);
 
       $('script[type="application/ld+json"]').each((_, el) => {

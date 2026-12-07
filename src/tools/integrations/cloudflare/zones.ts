@@ -3,7 +3,7 @@
  */
 
 import { z } from 'zod';
-import axios from 'axios';
+import { guardedAxios } from '../../base.js';
 import { createServiceLogger } from '../../../utils/logger.js';
 import { MCPError, ErrorCode } from '../../../types/errors.js';
 import type { ToolDefinition } from '../../../types/tools.js';
@@ -93,7 +93,7 @@ export const cfGetZonesTool: ToolDefinition<GetZonesInput, GetZonesOutput> = {
     if (input.page) params.append('page', String(input.page));
     if (input.perPage) params.append('per_page', String(input.perPage));
 
-    const response = await axios.get(`${CF_API_BASE}/zones?${params}`, {
+    const response = await guardedAxios.get(`${CF_API_BASE}/zones?${params}`, {
       headers: getCloudflareHeaders(),
       timeout: 30000,
     });
@@ -173,7 +173,7 @@ export const cfListDNSRecordsTool: ToolDefinition<ListDNSRecordsInput, ListDNSRe
     if (input.page) params.append('page', String(input.page));
     if (input.perPage) params.append('per_page', String(input.perPage));
 
-    const response = await axios.get(
+    const response = await guardedAxios.get(
       `${CF_API_BASE}/zones/${input.zoneId}/dns_records?${params}`,
       {
         headers: getCloudflareHeaders(),
@@ -248,7 +248,7 @@ export const cfCreateDNSRecordTool: ToolDefinition<CreateDNSRecordInput, CFDNSRe
       requestBody.priority = input.priority;
     }
 
-    const response = await axios.post(
+    const response = await guardedAxios.post(
       `${CF_API_BASE}/zones/${input.zoneId}/dns_records`,
       requestBody,
       {

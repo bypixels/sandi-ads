@@ -3,8 +3,7 @@
  */
 
 import { z } from 'zod';
-import axios from 'axios';
-import { defineTool, validateUrlInput } from '../base.js';
+import { defineTool, validateUrlInput, guardedAxios } from '../base.js';
 import { ToolCategory } from '../../types/tools.js';
 import { USER_AGENT } from '../../config/defaults.js';
 
@@ -55,7 +54,7 @@ async function followRedirects(
 
     const start = Date.now();
     try {
-      const response = await axios.get(currentUrl, {
+      const response = await guardedAxios.get(currentUrl, {
         maxRedirects: 0,
         validateStatus: () => true,
         timeout: 10000,
@@ -238,7 +237,7 @@ export const canonicalCheckTool = defineTool<CanonicalCheckInput, CanonicalCheck
     const issues: CanonicalCheckOutput['issues'] = [];
 
     // Fetch page to get both headers and HTML
-    const response = await axios.get(url, {
+    const response = await guardedAxios.get(url, {
       timeout: 15000,
       headers: { 'User-Agent': USER_AGENT },
       validateStatus: () => true,

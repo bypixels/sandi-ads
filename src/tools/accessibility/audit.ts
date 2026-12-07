@@ -3,7 +3,7 @@
  */
 
 import { z } from 'zod';
-import axios from 'axios';
+import { guardedAxios } from '../base.js';
 // cheerio import removed - using Lighthouse via PSI API
 import { createServiceLogger } from '../../utils/logger.js';
 import { MCPError } from '../../types/errors.js';
@@ -80,7 +80,7 @@ export const a11yAuditTool: ToolDefinition<A11yAuditInput, A11yAuditOutput> = {
       let psiUrl = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(input.url)}&strategy=MOBILE&category=ACCESSIBILITY`;
       if (apiKey) psiUrl += `&key=${apiKey}`;
 
-      const response = await axios.get(psiUrl, { timeout: 120000 });
+      const response = await guardedAxios.get(psiUrl, { timeout: 120000 });
       const data = response.data;
 
       const audits = data.lighthouseResult?.audits || {};

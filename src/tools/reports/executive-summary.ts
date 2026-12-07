@@ -3,7 +3,7 @@
  */
 
 import { z } from 'zod';
-import axios from 'axios';
+import { guardedAxios } from '../base.js';
 import { createServiceLogger } from '../../utils/logger.js';
 import type { ToolDefinition } from '../../types/tools.js';
 import { ToolCategory } from '../../types/tools.js';
@@ -96,7 +96,7 @@ export const reportExecutiveSummaryTool: ToolDefinition<ExecutiveSummaryInput, E
       let mobileUrl = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(input.siteUrl)}&strategy=MOBILE&category=PERFORMANCE`;
       if (apiKey) mobileUrl += `&key=${apiKey}`;
 
-      const mobileResponse = await axios.get(mobileUrl, { timeout: 120000 });
+      const mobileResponse = await guardedAxios.get(mobileUrl, { timeout: 120000 });
       performance.scores.mobile = Math.round((mobileResponse.data.lighthouseResult?.categories?.performance?.score || 0) * 100);
 
       // Extract CWV from mobile
@@ -119,7 +119,7 @@ export const reportExecutiveSummaryTool: ToolDefinition<ExecutiveSummaryInput, E
       let desktopUrl = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(input.siteUrl)}&strategy=DESKTOP&category=PERFORMANCE`;
       if (apiKey) desktopUrl += `&key=${apiKey}`;
 
-      const desktopResponse = await axios.get(desktopUrl, { timeout: 120000 });
+      const desktopResponse = await guardedAxios.get(desktopUrl, { timeout: 120000 });
       performance.scores.desktop = Math.round((desktopResponse.data.lighthouseResult?.categories?.performance?.score || 0) * 100);
 
       // Add highlights
@@ -173,7 +173,7 @@ export const reportExecutiveSummaryTool: ToolDefinition<ExecutiveSummaryInput, E
       }
 
       // Check security headers
-      const headersResponse = await axios.head(input.siteUrl, { timeout: 10000 });
+      const headersResponse = await guardedAxios.head(input.siteUrl, { timeout: 10000 });
       const headers = headersResponse.headers;
 
       const missingHeaders: string[] = [];
@@ -221,7 +221,7 @@ export const reportExecutiveSummaryTool: ToolDefinition<ExecutiveSummaryInput, E
       let seoUrl = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(input.siteUrl)}&strategy=MOBILE&category=SEO`;
       if (apiKey) seoUrl += `&key=${apiKey}`;
 
-      const seoResponse = await axios.get(seoUrl, { timeout: 120000 });
+      const seoResponse = await guardedAxios.get(seoUrl, { timeout: 120000 });
       seo.score = Math.round((seoResponse.data.lighthouseResult?.categories?.seo?.score || 0) * 100);
 
       // Check common SEO issues from audits

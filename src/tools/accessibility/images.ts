@@ -3,7 +3,7 @@
  */
 
 import { z } from 'zod';
-import axios from 'axios';
+import { guardedAxios } from '../base.js';
 import * as cheerio from 'cheerio';
 import { createServiceLogger } from '../../utils/logger.js';
 import { MCPError } from '../../types/errors.js';
@@ -75,7 +75,7 @@ export const a11yCheckImagesTool: ToolDefinition<CheckImagesInput, CheckImagesOu
     log.info('Checking image accessibility', { url: input.url });
 
     try {
-      const response = await axios.get(input.url, {
+      const response = await guardedAxios.get(input.url, {
         timeout: 30000,
         headers: {
           'User-Agent': 'Mozilla/5.0 (compatible; WebsiteOpsMCP/1.0)',

@@ -3,7 +3,7 @@
  */
 
 import { z } from 'zod';
-import axios from 'axios';
+import { guardedAxios } from '../../base.js';
 import { createServiceLogger } from '../../../utils/logger.js';
 import { MCPError, ErrorCode } from '../../../types/errors.js';
 import type { ToolDefinition } from '../../../types/tools.js';
@@ -131,7 +131,7 @@ export const cfFirewallEventsTool: ToolDefinition<FirewallEventsInput, FirewallE
     `;
 
     try {
-      const response = await axios.post(
+      const response = await guardedAxios.post(
         'https://api.cloudflare.com/client/v4/graphql',
         { query },
         {

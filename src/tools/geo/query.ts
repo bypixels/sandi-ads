@@ -11,7 +11,7 @@
  */
 
 import { z } from 'zod';
-import axios from 'axios';
+import { guardedAxios } from '../base.js';
 import { createServiceLogger } from '../../utils/logger.js';
 import { MCPError, ErrorCode } from '../../types/errors.js';
 import type { ToolDefinition } from '../../types/tools.js';
@@ -63,7 +63,7 @@ export async function queryPerplexity(input: Input): Promise<AiSearchResult> {
   if (input.systemPrompt) messages.push({ role: 'system', content: input.systemPrompt });
   messages.push({ role: 'user', content: input.prompt });
 
-  const resp = await axios.post(
+  const resp = await guardedAxios.post(
     PERPLEXITY_API,
     {
       model,

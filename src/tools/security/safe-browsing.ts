@@ -5,7 +5,7 @@
  */
 
 import { z } from 'zod';
-import axios from 'axios';
+import { guardedAxios } from '../base.js';
 import { createServiceLogger } from '../../utils/logger.js';
 import { MCPError, ErrorCode } from '../../types/errors.js';
 import type { ToolDefinition } from '../../types/tools.js';
@@ -103,7 +103,7 @@ export const safeBrowsingTool: ToolDefinition<SafeBrowsingInput, SafeBrowsingOut
       },
     };
 
-    const response = await axios.post(
+    const response = await guardedAxios.post(
       `${SAFE_BROWSING_API}?key=${apiKey}`,
       requestBody,
       {

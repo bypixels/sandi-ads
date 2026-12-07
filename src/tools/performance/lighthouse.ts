@@ -5,7 +5,7 @@
  */
 
 import { z } from 'zod';
-import axios from 'axios';
+import { guardedAxios } from '../base.js';
 import { createServiceLogger } from '../../utils/logger.js';
 import { MCPError } from '../../types/errors.js';
 import type { ToolDefinition } from '../../types/tools.js';
@@ -105,7 +105,7 @@ export const lighthouseAuditTool: ToolDefinition<LighthouseAuditInput, Lighthous
 
     const apiUrl = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?${params}&${categoryParams}`;
 
-    const response = await axios.get(apiUrl, {
+    const response = await guardedAxios.get(apiUrl, {
       timeout: 120000, // 2 minute timeout for Lighthouse
     });
 

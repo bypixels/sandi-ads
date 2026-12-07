@@ -3,7 +3,7 @@
  */
 
 import { z } from 'zod';
-import axios from 'axios';
+import { guardedAxios } from '../base.js';
 // cheerio import removed - not needed for this tool
 import { createServiceLogger } from '../../utils/logger.js';
 import { MCPError, ErrorCode } from '../../types/errors.js';
@@ -141,7 +141,7 @@ export const a11yCheckContrastTool: ToolDefinition<CheckContrastInput, CheckCont
         let psiUrl = `https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=${encodeURIComponent(input.url)}&strategy=MOBILE&category=ACCESSIBILITY`;
         if (apiKey) psiUrl += `&key=${apiKey}`;
 
-        const response = await axios.get(psiUrl, { timeout: 120000 });
+        const response = await guardedAxios.get(psiUrl, { timeout: 120000 });
         const data = response.data;
 
         const colorContrastAudit = data.lighthouseResult?.audits?.['color-contrast'];

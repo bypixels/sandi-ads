@@ -6,7 +6,7 @@ import { Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
 import type { Socket } from 'node:net';
 import { z } from 'zod';
-import axios, { AxiosRequestConfig } from 'axios';
+import axios, { AxiosRequestConfig, type AxiosInstance } from 'axios';
 import * as cheerio from 'cheerio';
 import { ToolDefinition, ToolOutput, successOutput, errorOutput } from '../types/tools.js';
 import { MCPError } from '../types/errors.js';
@@ -39,25 +39,39 @@ function withoutPrivatePooling<T extends HttpAgent>(agent: T): T {
  * SSRF guard (src/utils/ssrf-guard.ts): agents check every resolved address, the interceptor
  * checks IP-literal URLs, and beforeRedirect checks each redirect hop.
  */
-export const httpClient = axios.create({
-  timeout: DEFAULT_TIMEOUTS.api,
-  headers: {
-    'User-Agent': USER_AGENT,
-  },
-  validateStatus: () => true, // Don't throw on any status
+const GUARD_CONFIG = {
   // Direct egress only: a proxy would resolve targets itself and bypass the guarded lookup.
-  proxy: false,
+  proxy: false as const,
   httpAgent: withoutPrivatePooling(new HttpAgent(AGENT_OPTIONS)),
   httpsAgent: withoutPrivatePooling(new HttpsAgent(AGENT_OPTIONS)),
   beforeRedirect: (options: Record<string, unknown>) => {
     assertHostAllowed(String(options.hostname ?? ''));
   },
-});
+};
 
-httpClient.interceptors.request.use(config => {
-  assertUrlAllowed(httpClient.getUri(config));
-  return config;
-});
+function withUrlGuard<T extends AxiosInstance>(instance: T): T {
+  instance.interceptors.request.use(config => {
+    assertUrlAllowed(instance.getUri(config));
+    return config;
+  });
+  return instance;
+}
+
+export const httpClient = withUrlGuard(axios.create({
+  timeout: DEFAULT_TIMEOUTS.api,
+  headers: {
+    'User-Agent': USER_AGENT,
+  },
+  validateStatus: () => true, // Don't throw on any status
+  ...GUARD_CONFIG,
+}));
+
+/**
+ * Drop-in replacement for the default `axios` export with the same SSRF guard: plain axios
+ * semantics (throws on non-2xx unless a call overrides validateStatus, default User-Agent), so
+ * tools migrated from the raw axios helpers keep their behaviour. Tools must not call raw axios.
+ */
+export const guardedAxios = withUrlGuard(axios.create({ ...GUARD_CONFIG }));
 
 /** Walks the cause chain: redirect failures wrap the guard's error more than one level deep. */
 function isSsrfBlocked(error: unknown): error is Error {

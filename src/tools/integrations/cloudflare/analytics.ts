@@ -3,7 +3,7 @@
  */
 
 import { z } from 'zod';
-import axios from 'axios';
+import { guardedAxios } from '../../base.js';
 import { createServiceLogger } from '../../../utils/logger.js';
 import { MCPError, ErrorCode } from '../../../types/errors.js';
 import type { ToolDefinition } from '../../../types/tools.js';
@@ -105,7 +105,7 @@ export const cfGetAnalyticsTool: ToolDefinition<GetAnalyticsInput, CFAnalyticsOu
     params.append('since', input.since);
     if (input.until) params.append('until', input.until);
 
-    const response = await axios.get(
+    const response = await guardedAxios.get(
       `${CF_API_BASE}/zones/${input.zoneId}/analytics/dashboard?${params}`,
       {
         headers: getCloudflareHeaders(),
@@ -229,7 +229,7 @@ export const cfPurgeCacheTool: ToolDefinition<PurgeCacheInput, PurgeCacheOutput>
       });
     }
 
-    const response = await axios.post(
+    const response = await guardedAxios.post(
       `${CF_API_BASE}/zones/${input.zoneId}/purge_cache`,
       requestBody,
       {

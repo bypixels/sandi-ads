@@ -3,7 +3,7 @@
  */
 
 import { z } from 'zod';
-import axios from 'axios';
+import { guardedAxios } from '../base.js';
 import { createServiceLogger } from '../../utils/logger.js';
 import type { ToolDefinition } from '../../types/tools.js';
 import { ToolCategory } from '../../types/tools.js';
@@ -119,7 +119,7 @@ export const psiAnalyzeTool: ToolDefinition<PSIAnalyzeInput, PSIAnalyzeOutput> =
       requestUrl += `&locale=${input.locale}`;
     }
 
-    const response = await axios.get(requestUrl, { timeout: 120000 });
+    const response = await guardedAxios.get(requestUrl, { timeout: 120000 });
     const data = response.data;
 
     const result: PSIAnalyzeOutput = {
