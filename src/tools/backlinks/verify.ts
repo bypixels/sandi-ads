@@ -14,18 +14,13 @@ import { MCPError } from '../../types/errors.js';
 import { getPinnedSiteId } from '../../dashboard/auth.js';
 import { sitesStore } from '../../dashboard/services/sites-store.js';
 import { backlinksStore, type BacklinkLink, type BacklinkStatus } from '../../dashboard/services/backlinks-store.js';
-import { USER_AGENT } from '../../config/defaults.js';
 import { createServiceLogger } from '../../utils/logger.js';
-import { httpClient } from '../base.js';
-import { compileRobots, isAllowedByCompiled, type CompiledRobots } from './robots.js';
+import { bareHost, createRobotsCache, messageOf, politeGet, type RobotsResult } from './polite-fetch.js';
 
 const log = createServiceLogger('backlinks');
 
 const CONCURRENCY = 3;
 const MAX_LINKS_PER_PAGE = 20;
-const MAX_PAGE_BYTES = 2 * 1024 * 1024;
-const MAX_ROBOTS_BYTES = 512 * 1024;
-const ROBOTS_TOKEN = USER_AGENT.split('/')[0];
 
 const schema = z.object({
   siteId: z.string().uuid().describe('Site (client) ID whose imported backlinks are verified'),
@@ -49,46 +44,9 @@ interface Verdict {
   lastError: string | null;
 }
 
-function bareHost(url: string): string {
-  return new URL(url).hostname.toLowerCase().replace(/^www\./, '');
-}
-
-const MAX_HOPS = 5;
 const MAX_ANCHOR_CHARS = 300;
 const MAX_REL_CHARS = 100;
 const MAX_TARGET_CHARS = 2048;
-
-/** Error codes meaning the linking site itself cannot be reached (not just its robots.txt). */
-const SITE_DOWN_CODES = new Set([
-  'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'ECONNABORTED',
-  'EHOSTUNREACH', 'ENETUNREACH', 'ERR_SSRF_BLOCKED',
-]);
-
-class TooManyRedirectsError extends Error {
-  readonly code = 'ERR_TOO_MANY_REDIRECTS';
-  constructor() {
-    super(`Too many redirects (more than ${MAX_HOPS})`);
-  }
-}
-
-/** Codes along the error's cause chain (axios wraps the guard's error as `cause`). */
-function errorCodes(error: unknown): string[] {
-  const codes: string[] = [];
-  for (let current = error, depth = 0; current && depth < 5; depth++) {
-    const code = (current as { code?: unknown }).code;
-    if (typeof code === 'string') codes.push(code);
-    current = (current as { cause?: unknown }).cause;
-  }
-  return codes;
-}
-
-function isSiteDown(error: unknown): boolean {
-  return errorCodes(error).some(code => SITE_DOWN_CODES.has(code));
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /**
  * Runs `fn` with at most `limit` calls in flight. After the first failure no new item starts;
@@ -117,63 +75,10 @@ async function forEachUntilFailure<T>(
   return stopped ? { completed, failure } : { completed };
 }
 
-/** GET without automatic redirects; 3xx responses are returned so each hop can be checked. */
-function getOnce(url: string, maxBytes: number) {
-  return httpClient.get(url, { maxRedirects: 0, maxContentLength: maxBytes, responseType: 'text' });
-}
-
-type Redirect = { next: string } | { invalid: string } | null;
-
-/** The next hop of a 3xx response; a malformed or non-http(s) Location is reported, never thrown. */
-function redirectTarget(res: { status: number; headers: Record<string, unknown> }, from: string): Redirect {
-  const location = res.headers.location;
-  if (res.status < 300 || res.status >= 400 || typeof location !== 'string') return null;
-  let next: URL;
-  try {
-    next = new URL(location, from);
-  } catch {
-    return { invalid: 'Invalid redirect target' };
-  }
-  if (next.protocol !== 'http:' && next.protocol !== 'https:') return { invalid: `Unsupported redirect protocol ${next.protocol}` };
-  return { next: next.href };
-}
-
 /** At most `max` characters (code points), so an emoji or other surrogate pair is never split. */
 function truncateChars(text: string, max: number): string {
   const chars = Array.from(text);
   return chars.length > max ? chars.slice(0, max).join('') : text;
-}
-
-type RobotsResult =
-  | { kind: 'rules'; compiled: CompiledRobots }
-  | { kind: 'deny'; reason: string }
-  | { kind: 'down'; error: string };
-
-/**
- * robots.txt for an origin, parsed once. A 4xx except 429 allows everything; 5xx, 429, oversized,
- * looping or over-long rule sets mean "not checked"; only DNS/connection/timeout codes and the
- * SSRF block mean the site is down.
- */
-async function fetchRobots(origin: string): Promise<RobotsResult> {
-  try {
-    let current = `${origin}/robots.txt`;
-    for (let hop = 0; ; hop++) {
-      const res = await getOnce(current, MAX_ROBOTS_BYTES);
-      const redirect = redirectTarget(res, current);
-      if (redirect && 'invalid' in redirect) return { kind: 'deny', reason: 'robots.txt could not be read' };
-      if (redirect) {
-        if (hop >= MAX_HOPS) throw new TooManyRedirectsError();
-        current = redirect.next;
-        continue;
-      }
-      if (res.status >= 400 && res.status < 500 && res.status !== 429) return { kind: 'rules', compiled: { rules: [] } };
-      if (res.status < 200 || res.status >= 300) return { kind: 'deny', reason: 'robots.txt could not be read' };
-      const compiled = compileRobots(typeof res.data === 'string' ? res.data : '', ROBOTS_TOKEN);
-      return compiled ? { kind: 'rules', compiled } : { kind: 'deny', reason: 'robots.txt has too many rules' };
-    }
-  } catch (error) {
-    return isSiteDown(error) ? { kind: 'down', error: messageOf(error) } : { kind: 'deny', reason: 'robots.txt could not be read' };
-  }
 }
 
 function extractLinks(html: string, pageUrl: string, siteHost: string): BacklinkLink[] {
@@ -199,40 +104,18 @@ function extractLinks(html: string, pageUrl: string, siteHost: string): Backlink
 
 type VisitResult = Verdict | { notChecked: string };
 
-/** Visits a linking page hop by hop, checking robots.txt for every URL before requesting it. */
+/** Visits a linking page politely and turns the outcome into a verification verdict. */
 async function visitPage(start: string, siteHost: string, robotsFor: (origin: string) => Promise<RobotsResult>): Promise<VisitResult> {
-  let current = start;
-  for (let hop = 0; ; hop++) {
-    const url = new URL(current);
-    const robots = await robotsFor(url.origin);
-    if (robots.kind === 'down') return { status: 'unreachable', links: [], lastError: robots.error };
-    const where = hop === 0 ? 'this page' : 'a redirect target';
-    if (robots.kind === 'deny') return { notChecked: hop === 0 ? robots.reason : `${robots.reason} for a redirect target` };
-    if (!isAllowedByCompiled(robots.compiled, `${url.pathname}${url.search}`)) return { notChecked: `robots.txt disallows ${where}` };
-
-    let res;
-    try {
-      res = await getOnce(current, MAX_PAGE_BYTES);
-    } catch (error) {
-      return { status: 'unreachable', links: [], lastError: messageOf(error) };
-    }
-    const redirect = redirectTarget(res, current);
-    if (redirect && 'invalid' in redirect) return { status: 'unreachable', links: [], lastError: redirect.invalid };
-    // An expired or merged linking domain that now forwards to the client is not a backlink: its
-    // own navigation links would otherwise count as live. The client's site is never requested.
-    if (redirect && bareHost(redirect.next) === siteHost) {
-      return { status: 'lost', links: [], lastError: 'Linking page now redirects to the site itself' };
-    }
-    if (redirect) {
-      if (hop >= MAX_HOPS) return { status: 'unreachable', links: [], lastError: new TooManyRedirectsError().message };
-      current = redirect.next;
-      continue;
-    }
-    if (res.status === 404 || res.status === 410) return { status: 'lost', links: [], lastError: `HTTP ${res.status}` };
-    if (res.status < 200 || res.status >= 300) return { status: 'unreachable', links: [], lastError: `HTTP ${res.status}` };
-    const links = extractLinks(typeof res.data === 'string' ? res.data : '', current, siteHost);
-    return { status: links.length > 0 ? 'live' : 'lost', links, lastError: null };
-  }
+  const result = await politeGet(start, robotsFor, host => host === siteHost);
+  if (result.kind === 'notChecked') return { notChecked: result.reason };
+  if (result.kind === 'unreachable') return { status: 'unreachable', links: [], lastError: result.error };
+  // An expired or merged linking domain that now forwards to the client is not a backlink: its
+  // own navigation links would otherwise count as live. The client's site is never requested.
+  if (result.kind === 'redirectsToHost') return { status: 'lost', links: [], lastError: 'Linking page now redirects to the site itself' };
+  if (result.status === 404 || result.status === 410) return { status: 'lost', links: [], lastError: `HTTP ${result.status}` };
+  if (result.status < 200 || result.status >= 300) return { status: 'unreachable', links: [], lastError: `HTTP ${result.status}` };
+  const links = extractLinks(result.body, result.url, siteHost);
+  return { status: links.length > 0 ? 'live' : 'lost', links, lastError: null };
 }
 
 export const backlinksVerifyTool: ToolDefinition<Input, Output> = {
@@ -252,11 +135,7 @@ export const backlinksVerifyTool: ToolDefinition<Input, Output> = {
     const siteHost = bareHost(site.primaryUrl);
 
     const rows = await backlinksStore.nextToVerify(input.siteId, input.limit);
-    const robotsByOrigin = new Map<string, Promise<RobotsResult>>();
-    const robotsFor = (origin: string) => {
-      if (!robotsByOrigin.has(origin)) robotsByOrigin.set(origin, fetchRobots(origin));
-      return robotsByOrigin.get(origin)!;
-    };
+    const robotsFor = createRobotsCache();
     const out: Output = { siteId: input.siteId, checked: 0, live: 0, lost: 0, unreachable: 0, robotsSkipped: 0 };
 
     const { completed, failure } = await forEachUntilFailure(rows, CONCURRENCY, async row => {
