@@ -2,6 +2,8 @@
  * Base tool utilities and helpers
  */
 
+import { Agent as HttpAgent } from 'node:http';
+import { Agent as HttpsAgent } from 'node:https';
 import { z } from 'zod';
 import axios, { AxiosRequestConfig } from 'axios';
 import * as cheerio from 'cheerio';
@@ -11,9 +13,15 @@ import { logToolExecution } from '../utils/logger.js';
 import { withCache, buildCacheKey } from '../utils/cache.js';
 import { isValidUrl, normalizeUrl } from '../utils/validators.js';
 import { DEFAULT_TIMEOUTS, USER_AGENT } from '../config/defaults.js';
+import { SsrfBlockedError, assertHostAllowed, assertUrlAllowed, createGuardedLookup } from '../utils/ssrf-guard.js';
+
+const guardedLookup = createGuardedLookup();
 
 /**
- * HTTP client with default configuration
+ * HTTP client with default configuration.
+ *
+ * SSRF guard (src/utils/ssrf-guard.ts): agents check every resolved address, the interceptor
+ * checks IP-literal URLs, and beforeRedirect checks each redirect hop.
  */
 export const httpClient = axios.create({
   timeout: DEFAULT_TIMEOUTS.api,
@@ -21,7 +29,26 @@ export const httpClient = axios.create({
     'User-Agent': USER_AGENT,
   },
   validateStatus: () => true, // Don't throw on any status
+  httpAgent: new HttpAgent({ lookup: guardedLookup }),
+  httpsAgent: new HttpsAgent({ lookup: guardedLookup }),
+  beforeRedirect: (options: Record<string, unknown>) => {
+    assertHostAllowed(String(options.hostname ?? ''));
+  },
 });
+
+httpClient.interceptors.request.use(config => {
+  assertUrlAllowed(httpClient.getUri(config));
+  return config;
+});
+
+/** Walks the cause chain: redirect failures wrap the guard's error more than one level deep. */
+function isSsrfBlocked(error: unknown): error is Error {
+  for (let current = error, depth = 0; current instanceof Error && depth < 5; depth++) {
+    if (current instanceof SsrfBlockedError) return true;
+    current = current.cause;
+  }
+  return false;
+}
 
 /**
  * Fetch URL content with error handling
@@ -63,6 +90,9 @@ export async function fetchUrl(
       responseTime,
     };
   } catch (error) {
+    if (isSsrfBlocked(error)) {
+      throw MCPError.externalServiceError(url, error.message, false);
+    }
     if (axios.isAxiosError(error)) {
       if (error.code === 'ECONNABORTED') {
         throw MCPError.externalServiceError(url, 'Request timeout');

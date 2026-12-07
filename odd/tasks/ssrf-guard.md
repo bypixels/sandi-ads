@@ -1,0 +1,35 @@
+# SSRF guard for the shared HTTP client
+
+Block outbound requests from the shared `httpClient` (`src/tools/base.ts`) to private or internal
+addresses, with an explicit opt-out switch. First slice only: tools that open their own sockets or
+browsers (SSL, ports, screenshots, Lighthouse) and direct `axios`/`fetch` callers are a later slice.
+
+## Specs
+
+- S1. Audit finding (verbatim): "`fetchUrl` (`src/tools/base.ts`) no bloquea direcciones internas como `localhost` o `169.254.169.254`."
+- S2. User decision (verbatim): "Bloquear + interruptor (recomendado)" — "Blocked by default; a variable like ALLOW_PRIVATE_URLS=true allows it on purpose."
+- S3. User decision (verbatim): "Cliente central primero (recomendado)" — "One control point for most tools; small and easy to review." The guard covers redirects and DNS rebinding (a public-looking hostname that resolves to a private IP).
+- S4. Blocked addresses: IPv4 `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.0.0.0/24`, `192.168.0.0/16`, `198.18.0.0/15`, `224.0.0.0/3` (multicast, reserved, broadcast); IPv6 `::`, `::1`, `fc00::/7`, `fe80::/10`, `ff00::/8`, and IPv4-mapped `::ffff:a.b.c.d` classified by its IPv4 part.
+- S5. A blocked request is rejected before any connection to the target, with an error whose message contains `Blocked request to private or internal address`. Through `fetchUrl` it surfaces as an `MCPError` whose message contains that same text.
+- S6. `ALLOW_PRIVATE_URLS=true` (exact string, read at request time) disables the guard; any other value or unset keeps it on.
+- S7. Public addresses keep working unchanged.
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+|---|---|---|---|---|
+| T1 | S1-S7 | RED tests: parent inline (`tests/unit/ssrf-guard.test.ts`); implementation: `gentle-ai-worker`; check: `gentle-ai-verify` (Risk: item 2) | in progress | |
+
+Implementation contract the tests pin: new module `src/utils/ssrf-guard.ts` exporting
+`isPrivateAddress(ip: string): boolean`, `createGuardedLookup(resolve?: typeof dns.lookup)` (a
+`net` lookup function honouring both the single-address and `{ all: true }` forms), and
+`assertUrlAllowed(url: string): void`; `httpClient` uses guarded http/https agents, a request
+interceptor for IP-literal hosts (Node skips `lookup` for IP literals), and a `beforeRedirect`
+hook for redirect hops.
+
+## Log
+
+- L1 (user, verbatim): "Audita el proyecto"
+- L2 (user, verbatim): "Inicia con 1 y 2 por favor" (1 = gitignore client data, 2 = upgrade MCP SDK and axios; committed in 6227da8)
+- L3 (user, verbatim): "Si" — in reply to "¿Hago el commit y seguimos con el punto 3 (filtro anti-SSRF)?"
+- L4 (user decisions): "Bloquear + interruptor (recomendado)"; "Cliente central primero (recomendado)".
