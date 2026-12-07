@@ -26,13 +26,22 @@ drafts in the dashboard inbox with human approval. Never sends, never exchanges 
 - S16. `notFoundTitlePattern` constructs GA4's RE2 engine rejects (lookahead/lookbehind `(?=`, `(?!`, `(?<=`, `(?<!`, backreferences `\1`-`\9`, `\k<name>`) are rejected before any GA4 call with the same validation error.
 - S13. Output: `{ siteUrl, days, items: [{ path, status, location?, error?, totalViews, referrers: [{ url, views }], suggestedRedirect: { path, score } | null }], summary: { broken, redirected, live, unknown, unreachable } }`. The tool is read-only (not mutating) and registered.
 
+### T2 detail: GSC "Latest links" import + verification
+
+- S17. User decision (verbatim): "Subir \"Latest links\" y verificar cada enlace (recomendado)" — "One file per site. The system visits each linking page through the SSRF filter, confirms whether the link is alive, and stores destination + text." Search Console's site-wide link exports list the linking page and the last crawl date but not the target page, so the target comes from verification (T2b).
+- S18. Migration `drizzle/0008_backlinks.sql` creates table `backlinks` only (no change to existing tables): `id uuid pk`, `site_id uuid NOT NULL REFERENCES sites(id) ON DELETE CASCADE` (rebuildable from the export, so deleting a client is not blocked), `source_url text NOT NULL`, `last_crawled date`, `status text NOT NULL DEFAULT 'unverified' CHECK (status IN ('unverified','live','lost','unreachable'))`, `links jsonb NOT NULL DEFAULT '[]'` (`[{ target, anchor, rel }]`, filled by T2b), `verified_at timestamptz`, `last_error text`, `imported_at`, `updated_at` (`timestamptz NOT NULL DEFAULT now()`), `UNIQUE (site_id, source_url)`.
+- S19. `backlinks_import_gsc_csv` input: `siteId` (uuid; must match the pinned site when one is pinned; the site must exist) and `csv` (the file text, at most 100,000 data rows). Columns are found by header, case-insensitive: linking page = `Linking page` | `Página que enlaza` | `Source page` | `Source URL` (else the first column whose value is an http(s) URL); date = `Last crawled` | `Último rastreo` (ISO `YYYY-MM-DD` or any `Date.parse`-able text; otherwise null). Quoted fields, commas inside quotes and a UTF-8 BOM are handled.
+- S20. Import rules: rows whose linking page is not an absolute http(s) URL count as `invalid`; rows on the site's own host (ignoring `www.`) count as `internal`; repeated URLs in one file count as `duplicate`. Valid rows are upserted on `(site_id, source_url)`: new rows are `unverified`; existing rows keep status, links and verification and only move `last_crawled` forward (never backwards). Output: `{ siteId, inserted, updated, skipped: { invalid, internal, duplicate } }`. A malformed file (no linking-page column found) is rejected with a validation error and writes nothing.
+- S21. The import never fetches anything over the network.
+
 ## Tasks (proposed order; each is one reviewable work-unit commit)
 
 | ID | Specs | What | Risk | Status | Commit |
 |---|---|---|---|---|---|
 | T1 | S1, S4, S8-S13 | `backlinks_broken_from_ga4`: GA4 report of 404 pages (per-site title/path pattern) with external `pageReferrer`; verify each with `seo_redirect_check`; propose a 301 map to the closest page, never the homepage | none | done (verify PASS after fixes; native review not due) | 3389573 |
 | T1b | S14-S16 | Review follow-up for T1: headers-only checks, concurrency 5, RE2-compatible pattern check, missing 3xx/GA4-error tests, pooling test closes its sockets | none | done (verify PASS) | see git log |
-| T2 | S1, S6 | GSC "Links" CSV import (dashboard upload) into a new Postgres `backlinks` table; tool `backlinks_check_targets` flags linked targets that 404 | item 1 (new table + migration) | pending | |
+| T2a | S17-S21 | Migration 0008 + `backlinks-store` + `backlinks_import_gsc_csv` | item 1 (new table + migration) | done (verify FAIL B1 -> fixed -> PASS; integration on local Postgres after backup) | see git log |
+| T2b | S6, S8, S17 | `backlinks_verify`: visit each linking page through the guard, store target/anchor/rel and live/lost/unreachable; `backlinks_list` incl. targets that 404 | item 2 (fetches third-party pages) | pending | |
 | T3 | S2, S8 | Brave Search client + `search_web` tool (API key in the credential store, rate limited); `mentions_find_unlinked` searches `"brand" -site:domain`, fetches each result and reports mentions without a link | item 2 (new credential) | pending | |
 | T4 | — | `geo_find_listicle_targets`: compose `geo_query_ai_search` citations into pages that list 2+ competitors but not the brand, ranked by how often AI cites them | none | pending | |
 | T5 | S6 | `link_log` table + dashboard view: source, destination, anchor, date, type, recovered vs new, unlinked mentions | item 1 (migration) | pending | |
@@ -47,6 +56,8 @@ fall short), 10-13 (human work), 14 (S7).
 - L1 (user, verbatim): "Analiza para el proyecto 83 God-Mode SEO Backlink Tips to Automate with Claude in 2027 [...]" (article pasted from x.com).
 - L2 (user, verbatim): "Prosigue con un plan adecuado para el buen funcionamiento"
 - L3 (user decisions): see S1-S3.
+- L11 (evidence): backup /tmp/sandi-ads-backup-20261207-115327.dump before integration runs. T2a verifier B1 (impossible ISO date aborted import with 22008) fixed; advisories applied: store merges in-call repeats, URL normalisation (incl. #fragment), ';' delimiter, BOM test, pinned id hidden. Open: A4 non-ISO date locale, A7 schema.ts mirror, A9 dashboard 100 KB body limit vs upload.
+- L10 (user, verbatim): "Inicia con T2". Research: GSC "Latest links"/"More sample links" exports carry linking page + last crawled date, no target page. User decision: see S17.
 - L9 (user, verbatim): "Realiza commit and push y continua con el resto de ajustes" — pushed 91a2f11..99cda7c; review advisories of 99cda7c: RE2 scan now skips character classes (R3-001/R4), S15 test asserts <=5 and >1 (R3-003), (?i:...) relies on engines node >=24 (R3-002).
 - L8 (evidence): T1b verifier PASS; follow-up: RE2 check skips escaped pairs so `\(?=` and `\\1` stay valid.
 - L7 (user, verbatim): "si" — approving the short commit for the T1 review advisories (R3-serial-full-body, R3-regex-dialect, R3-coverage-redirect-no-location, R3-pooling-test-wallclock).
