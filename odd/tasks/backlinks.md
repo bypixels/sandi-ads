@@ -27,7 +27,7 @@ drafts in the dashboard inbox with human approval. Never sends, never exchanges 
 
 | ID | Specs | What | Risk | Status | Commit |
 |---|---|---|---|---|---|
-| T1 | S1, S4, S8-S13 | `backlinks_broken_from_ga4`: GA4 report of 404 pages (per-site title/path pattern) with external `pageReferrer`; verify each with `seo_redirect_check`; propose a 301 map to the closest page, never the homepage | none | in progress | |
+| T1 | S1, S4, S8-S13 | `backlinks_broken_from_ga4`: GA4 report of 404 pages (per-site title/path pattern) with external `pageReferrer`; verify each with `seo_redirect_check`; propose a 301 map to the closest page, never the homepage | none | done (verify PASS after fixes; native review not due) | 3389573 |
 | T2 | S1, S6 | GSC "Links" CSV import (dashboard upload) into a new Postgres `backlinks` table; tool `backlinks_check_targets` flags linked targets that 404 | item 1 (new table + migration) | pending | |
 | T3 | S2, S8 | Brave Search client + `search_web` tool (API key in the credential store, rate limited); `mentions_find_unlinked` searches `"brand" -site:domain`, fetches each result and reports mentions without a link | item 2 (new credential) | pending | |
 | T4 | — | `geo_find_listicle_targets`: compose `geo_query_ai_search` citations into pages that list 2+ competitors but not the brand, ranked by how often AI cites them | none | pending | |

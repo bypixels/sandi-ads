@@ -25,7 +25,7 @@ browsers (SSL, ports, screenshots, Lighthouse) and direct `axios`/`fetch` caller
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T3 | S13-S14 | RED tests + implementation: parent inline (session approval); check: `gentle-ai-verify` + native review | in progress | |
+| T3 | S13-S14 | RED tests + implementation: parent inline (session approval); check: `gentle-ai-verify` PASS + native review approved (review-eb65df11c6127b70) | done | ac880bd |
 | T2 | S8-S12 | RED tests + implementation: parent inline (worker down, session approval); check: `gentle-ai-verify` PASS + native review approved (review-2a6076426d0ecf49) | done | 25261fa |
 | T1 | S1-S7 | RED tests: parent inline (`tests/unit/ssrf-guard.test.ts`); implementation: parent inline (worker unavailable, user approved); check: `gentle-ai-verify` PASS + native review approved (lineage review-11617ad824e1ed8f) | done | df7d6de |
 
