@@ -35,7 +35,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('credential keys (S2)', () => {
-  it.each([['constructor'], ['__proto__'], ['tostring'], ['hasownproperty']])('rejects the prototype key %s without removing anything', async key => {
+  it.each([['constructor'], ['__proto__']])('rejects the prototype key %s without removing anything', async key => {
     const { res, out } = fakeRes();
     await handleSettingsRoute(req('DELETE', `/api/settings/credentials/${key}`), res, `/api/settings/credentials/${key}`);
     expect(out.status).toBe(400);

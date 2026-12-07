@@ -30,5 +30,6 @@ Fix every finding of the read-only review of dashboard endpoints and tool caller
 ## Log
 
 - L1 (user, verbatim): "Revisa los callers y los endpoints del sistema"
+- L4 (evidence): U1 native review approved (review-e97666ad01b9d890). Follow-up: own host without port accepted on port 80, rejections logged once per reason/value, README default of DASHBOARD_AUTH_REQUIRED corrected (unset = key required; open dev mode only with exactly 'false' and no key, same rule as auth.ts), test for unset = closed.
 - L3 (evidence): U1 verifier PASS on a live loopback server (baseline: a text/plain cross-origin POST to /api/settings/credentials/clear answered 200 "All credentials cleared" with ACAO *; now 403). Applied advisories: malformed Host -> 400 (pre-existing crash), image/* only on /api/media, DASHBOARD_ALLOWED_HOSTS documented. Adopted the verifier's loopback and reviewer test files.
 - L2 (user, verbatim): "Resuelve todo" — in reply to the review report (F1 high in dev mode, F2-F3 medium, F4-F10 low).

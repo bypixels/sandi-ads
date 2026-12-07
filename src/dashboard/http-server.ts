@@ -56,12 +56,25 @@ function getCorsOrigin(req: IncomingMessage): string {
 function isAllowedHost(req: IncomingMessage): boolean {
   const host = req.headers.host;
   if (!host) return false;
-  const own = dashboardPorts(req).flatMap(port => [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`]);
+  const own = dashboardPorts(req).flatMap(port => {
+    const names = ['localhost', '127.0.0.1', '[::1]'];
+    // Browsers omit the port from Host on the default port.
+    return port === '80' ? names.flatMap(name => [name, `${name}:80`]) : names.map(name => `${name}:${port}`);
+  });
   const extra = (process.env.DASHBOARD_ALLOWED_HOSTS ?? '').split(',').map(h => h.trim().toLowerCase()).filter(Boolean);
   return [...own, ...extra].includes(host.trim().toLowerCase());
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/** Rejections are logged once per reason and value so a misconfiguration is visible without flooding. */
+const loggedRejections = new Set<string>();
+function logRejection(reason: string, value: string): void {
+  const key = `${reason}:${value}`;
+  if (loggedRejections.has(key) || loggedRejections.size >= 200) return;
+  loggedRejections.add(key);
+  log.warn(`Dashboard request refused: ${reason}`, { value: value.slice(0, 200) });
+}
 
 /**
  * CSRF guard: a state-changing /api request without credentials must carry a content type a
@@ -87,6 +100,7 @@ export function createDashboardServer(): Server {
       url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     } catch {
       // A malformed Host or target must not throw outside the handler (it would crash or hang).
+      logRejection('malformed host or target', String(req.headers.host ?? ''));
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Bad request' }));
       return;
@@ -94,6 +108,7 @@ export function createDashboardServer(): Server {
     const pathname = url.pathname;
 
     if (isOpenDevMode() && !isAllowedHost(req)) {
+      logRejection('host not allowed in no-key dev mode (set DASHBOARD_ALLOWED_HOSTS)', String(req.headers.host ?? ''));
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Host not allowed' }));
       return;
@@ -132,6 +147,7 @@ export function createDashboardServer(): Server {
       }
       // After authentication, so an anonymous request still gets 401.
       if (pathname.startsWith('/api/') && isCrossSiteWriteRisk(req, pathname)) {
+        logRejection('credential-less write without a JSON content type', `${req.method} ${pathname}`);
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'State-changing requests must send JSON (Content-Type: application/json)' }));
         return;

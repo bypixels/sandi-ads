@@ -140,3 +140,21 @@ describe('advisories after verification (S1)', () => {
     expect(mocks.posts).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('review follow-ups (S1)', () => {
+  it('accepts the dashboard host without a port when it listens on port 80', async () => {
+    vi.stubEnv('DASHBOARD_API_KEY', '');
+    vi.stubEnv('DASHBOARD_AUTH_REQUIRED', 'false');
+    vi.stubEnv('DASHBOARD_PORT', '80');
+    await send('GET', '/api/sites', { host: 'localhost' });
+    expect(mocks.sites).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats an unset DASHBOARD_AUTH_REQUIRED without a key as closed, not open dev mode', async () => {
+    vi.stubEnv('DASHBOARD_API_KEY', '');
+    vi.stubEnv('DASHBOARD_AUTH_REQUIRED', '');
+    const sent = await send('GET', '/api/sites', { host: 'localhost:3737' });
+    expect(sent.status).toBe(401);
+    expect(anyRoute()).toBe(false);
+  });
+});

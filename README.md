@@ -190,7 +190,7 @@ All configuration is handled through environment variables. Create a `.env` file
 | `DASHBOARD_ENABLED` | Enable the web dashboard | `false` |
 | `DASHBOARD_PORT` | Dashboard HTTP port | `3737` |
 | `DASHBOARD_API_KEY` | API key for dashboard access | -- |
-| `DASHBOARD_AUTH_REQUIRED` | Require authentication for dashboard | `false` |
+| `DASHBOARD_AUTH_REQUIRED` | Set to exactly `false` (with no `DASHBOARD_API_KEY`) to run the dashboard without a key in local development; any other value, or unset, requires the key | _(unset: key required)_ |
 | `DASHBOARD_ALLOWED_HOSTS` | Only in no-key dev mode: extra `Host` values the dashboard answers to, comma-separated and exact (`host:port`, or `host` alone for port 80), e.g. when Docker publishes it on another port. `localhost`, `127.0.0.1` and `[::1]` on the dashboard port are always allowed | _(empty)_ |
 
 ---
