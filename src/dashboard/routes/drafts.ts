@@ -22,7 +22,7 @@ import { AGENT_RUNNERS, runAgent } from '../services/agent-runners.js';
 import { executeToolByName } from '../services/dashboard-data.js';
 import type { RenderClipOutput } from '../../tools/video/index.js';
 import { createServiceLogger } from '../../utils/logger.js';
-import { sendJson, parseBody, getParams } from './route-helpers.js';
+import { sendJson, parseBody, getParams, isMalformedSiteId, isOtherSite, pinnedSite } from './route-helpers.js';
 
 const log = createServiceLogger('drafts-api');
 
@@ -37,6 +37,13 @@ function isDraftStatus(value: string): value is DraftStatus {
 function reviewerFromAuth(req: IncomingMessage): string | null {
   const auth = authenticateRequest(req);
   return auth.authenticated && auth.role ? `dashboard:${auth.role}` : null;
+}
+
+/** With a pinned site, another site's draft behaves as if it did not exist. */
+async function isDraftHidden(id: string): Promise<boolean> {
+  if (!pinnedSite()) return false;
+  const draft = await draftsRepo.get(id);
+  return !draft || isOtherSite(draft.siteId);
 }
 
 export async function handleDraftsRoute(
@@ -89,6 +96,25 @@ export async function handleDraftsRoute(
     }
     try {
       const body = (await parseBody(req)) as { siteId?: string };
+      if (isMalformedSiteId(body.siteId)) {
+        sendJson(res, { error: 'siteId must be a site id' }, 400);
+        return true;
+      }
+      if (isOtherSite(body.siteId)) {
+        sendJson(res, { error: 'This dashboard is pinned to another site' }, 403);
+        return true;
+      }
+      // A source article of another site must not leak into this site's draft.
+      const sourceDraftId = (body as { articleDraftId?: unknown }).articleDraftId;
+      if (sourceDraftId !== undefined && sourceDraftId !== null && typeof sourceDraftId !== 'string') {
+        sendJson(res, { error: 'articleDraftId must be a draft id' }, 400);
+        return true;
+      }
+      if (pinnedSite() && sourceDraftId && await isDraftHidden(sourceDraftId)) {
+        sendJson(res, { error: 'Draft not found' }, 404);
+        return true;
+      }
+      body.siteId = body.siteId || pinnedSite() || undefined;
       if (!body.siteId) {
         sendJson(res, { error: 'siteId is required' }, 400);
         return true;
@@ -115,6 +141,10 @@ export async function handleDraftsRoute(
   // wired). Persists the result back into the draft's content.render field.
   const renderMatch = pathname.match(/^\/api\/drafts\/([0-9a-f-]{36})\/render$/i);
   if (renderMatch && req.method === 'POST') {
+    if (await isDraftHidden(renderMatch[1])) {
+      sendJson(res, { error: 'Draft not found' }, 404);
+      return true;
+    }
     const id = renderMatch[1];
     try {
       const body = (await parseBody(req).catch(() => ({}))) as { providerOverride?: 'runway' | 'pika' | 'replicate' };
@@ -164,6 +194,10 @@ export async function handleDraftsRoute(
   const actionMatch = pathname.match(DRAFT_ACTION_PATTERN);
   if (actionMatch && req.method === 'POST') {
     const [, id, action] = actionMatch;
+    if (await isDraftHidden(id)) {
+      sendJson(res, { error: 'Draft not found' }, 404);
+      return true;
+    }
     const reviewedBy = reviewerFromAuth(req);
     try {
       const next: DraftStatus =
@@ -192,6 +226,10 @@ export async function handleDraftsRoute(
   const idMatch = pathname.match(DRAFT_ID_PATTERN);
   if (idMatch) {
     const id = idMatch[1];
+    if (await isDraftHidden(id)) {
+      sendJson(res, { error: 'Draft not found' }, 404);
+      return true;
+    }
 
     if (req.method === 'GET') {
       const draft = await draftsRepo.get(id);

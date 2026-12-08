@@ -7,7 +7,7 @@ import { authenticateRequest } from '../auth.js';
 import { sitesStore, type SiteInput, type SitePatch } from '../services/sites-store.js';
 import { discoverSiteBindings } from '../services/sites-discover.js';
 import { createServiceLogger } from '../../utils/logger.js';
-import { sendJson, parseBody } from './route-helpers.js';
+import { sendJson, parseBody, pinnedSite } from './route-helpers.js';
 
 const log = createServiceLogger('sites-api');
 
@@ -105,7 +105,9 @@ export async function handleSitesRoute(
 
   // GET /api/sites — list all
   if (pathname === '/api/sites' && req.method === 'GET') {
-    sendJson(res, { sites: await sitesStore.list() });
+    const pin = pinnedSite();
+    const sites = await sitesStore.list();
+    sendJson(res, { sites: pin ? sites.filter(site => site.id.toLowerCase() === pin) : sites });
     return true;
   }
 

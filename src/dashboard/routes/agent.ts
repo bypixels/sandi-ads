@@ -15,7 +15,7 @@ import * as approvalGate from '../services/approval-gate.js';
 import { conversationStore } from '../services/agent-conversations.js';
 import { getMutationsStatus } from '../services/mutations.js';
 import { createServiceLogger } from '../../utils/logger.js';
-import { sendJson, parseBody, getParams } from './route-helpers.js';
+import { sendJson, parseBody, getParams, isMalformedSiteId, isOtherSite, pinnedSite } from './route-helpers.js';
 
 const log = createServiceLogger('agent-api');
 
@@ -91,8 +91,15 @@ export async function handleAgentRoute(
   const convMatch = pathname.match(/^\/api\/agent\/conversations\/([a-zA-Z0-9-]+)$/);
   if (convMatch) {
     const id = convMatch[1];
+    // With a pinned site, another site's conversation behaves as if it did not exist.
+    const owner = await conversationStore.get(id);
+    // Conversations without a site are not the pinned site's either (same rule as /api/audit).
+    if (owner && (isOtherSite(owner.siteId) || (pinnedSite() && !owner.siteId))) {
+      sendJson(res, { error: 'Conversation not found' }, 404);
+      return true;
+    }
     if (req.method === 'GET') {
-      const conv = await conversationStore.get(id);
+      const conv = owner;
       if (!conv) {
         sendJson(res, { error: 'Conversation not found' }, 404);
         return true;
@@ -120,6 +127,24 @@ export async function handleAgentRoute(
       sendJson(res, { error: err instanceof Error ? err.message : 'Bad request' }, 400);
       return true;
     }
+
+    const pin = getPinnedSiteId()?.trim().toLowerCase();
+    if (isMalformedSiteId(body.siteId)) {
+      sendJson(res, { error: 'siteId must be a site id' }, 400);
+      return true;
+    }
+    if (isOtherSite(body.siteId)) {
+      sendJson(res, { error: 'This dashboard is pinned to another site' }, 403);
+      return true;
+    }
+    if (pin && body.conversationId) {
+      const existing = await conversationStore.get(body.conversationId);
+      if (existing && (isOtherSite(existing.siteId) || !existing.siteId)) {
+        sendJson(res, { error: 'This conversation belongs to another site' }, 403);
+        return true;
+      }
+    }
+    if (pin) body.siteId = pin;
 
     const message = (body.message || '').trim();
     if (!message) {

@@ -9,9 +9,17 @@ import { runMonitorAll, runMonitorForSite } from '../services/gsc-monitor.js';
 import { sitesStore } from '../services/sites-store.js';
 import { runAgentTurn, isAgentConfigured, type AgentEvent } from '../services/agent.js';
 import { createServiceLogger } from '../../utils/logger.js';
-import { sendJson, parseBody, getParams } from './route-helpers.js';
+import { sendJson, parseBody, getParams, isOtherSite, pinnedSite, isMalformedSiteId } from './route-helpers.js';
 
 const log = createServiceLogger('signals-api');
+
+/** Open-signal counts for one site, in the same shape as signalsRepo.openSummary(). */
+async function siteSummary(siteId: string) {
+  const open = await signalsRepo.listOpen(siteId);
+  const bySeverity = Object.fromEntries(Object.keys((await signalsRepo.openSummary()).bySeverity).map(k => [k, 0])) as Record<string, number>;
+  for (const signal of open) bySeverity[signal.severity] = (bySeverity[signal.severity] ?? 0) + 1;
+  return { total: open.length, bySeverity };
+}
 
 export async function handleSignalsRoute(
   req: IncomingMessage,
@@ -29,11 +37,13 @@ export async function handleSignalsRoute(
     const params = getParams(req);
     const siteId = params.get('siteId') || undefined;
     const onlyOpen = params.get('open') !== 'false';
-    const summary = await signalsRepo.openSummary();
+    // Only a pinned dashboard scopes the history and the summary; unpinned behaviour is unchanged.
+    const pin = pinnedSite();
+    const recent = onlyOpen ? [] : await signalsRepo.listRecent(parseInt(params.get('limit') || '100', 10));
     const list = onlyOpen
       ? await signalsRepo.listOpen(siteId)
-      : await signalsRepo.listRecent(parseInt(params.get('limit') || '100', 10));
-    sendJson(res, { signals: list, summary });
+      : (pin ? recent.filter(s => !isOtherSite(s.siteId)) : recent);
+    sendJson(res, { signals: list, summary: pin ? await siteSummary(pin) : await signalsRepo.openSummary() });
     return true;
   }
 
@@ -41,6 +51,15 @@ export async function handleSignalsRoute(
   if (pathname === '/api/signals/run' && req.method === 'POST') {
     try {
       const body = (await parseBody(req)) as { siteId?: string };
+      if (isMalformedSiteId(body.siteId)) {
+        sendJson(res, { error: 'siteId must be a site id' }, 400);
+        return true;
+      }
+      if (isOtherSite(body.siteId)) {
+        sendJson(res, { error: 'This dashboard is pinned to another site' }, 403);
+        return true;
+      }
+      body.siteId = body.siteId || pinnedSite() || undefined;
       if (body.siteId) {
         const site = await sitesStore.get(body.siteId);
         if (!site) {
@@ -64,6 +83,13 @@ export async function handleSignalsRoute(
   const ackMatch = pathname.match(/^\/api\/signals\/(\d+)\/ack$/);
   if (ackMatch && req.method === 'POST') {
     const id = parseInt(ackMatch[1], 10);
+    if (pinnedSite()) {
+      const signal = await signalsRepo.getById(id);
+      if (!signal || isOtherSite(signal.siteId)) {
+        sendJson(res, { error: 'Signal not found' }, 404);
+        return true;
+      }
+    }
     const updated = await signalsRepo.acknowledge(id);
     if (!updated) {
       sendJson(res, { error: 'Signal not found' }, 404);
@@ -88,7 +114,15 @@ export async function handleSignalsRoute(
       return true;
     }
 
-    const targetSiteId = body.siteId || null;
+    if (isMalformedSiteId(body.siteId)) {
+      sendJson(res, { error: 'siteId must be a site id' }, 400);
+      return true;
+    }
+    if (isOtherSite(body.siteId)) {
+      sendJson(res, { error: 'This dashboard is pinned to another site' }, 403);
+      return true;
+    }
+    const targetSiteId = body.siteId || pinnedSite() || null;
     const open = await signalsRepo.listOpen(targetSiteId || undefined);
     if (open.length === 0) {
       sendJson(res, { ok: true, message: 'No hay alertas abiertas para revisar', conversationId: null });

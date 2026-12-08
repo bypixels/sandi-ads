@@ -20,6 +20,7 @@ import { handleOAuthRoute } from './routes/oauth.js';
 import { authenticateRequest, authorizeEndpoint } from './auth.js';
 import { getDashboardHtml } from './ui/assets.js';
 import { DASHBOARD_DEFAULTS } from '../config/defaults.js';
+import { isOtherSite, pinnedSite } from './routes/route-helpers.js';
 
 const log = createServiceLogger('dashboard-http');
 
@@ -66,6 +67,36 @@ function isAllowedHost(req: IncomingMessage): boolean {
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/** Site-scoped lists that default to the pinned site when no siteId is given. */
+const PINNED_LISTS = new Set(['/api/drafts', '/api/drafts/summary', '/api/signals', '/api/agent/conversations', '/api/cc/agents']);
+/** Any path segment naming a site, in any spelling the routes or Postgres accept. */
+const SITE_PATH = /^\/api\/(?:sites|cc\/site)\/([^/]+)/i;
+const NOT_SITE_IDS = new Set(['bulk-import', 'discover']);
+
+/**
+ * With a pinned site, an admin request may only touch that site: another site's id in the path,
+ * the siteId query or the X-Site-ID header is refused, creating sites is refused, and site lists
+ * without a siteId are scoped to the pinned site. Returns an error message, or null to continue.
+ */
+function applySitePin(req: IncomingMessage, url: URL, pathname: string): string | null {
+  const pin = pinnedSite();
+  if (!pin || !pathname.startsWith('/api/') || pathname === '/api/oauth/google/callback') return null;
+  const params = url.searchParams;
+  const querySite = params.get('siteId');
+  const pathSite = pathname.match(SITE_PATH)?.[1];
+  const referenced = [querySite === '__none__' ? null : querySite, req.headers['x-site-id'], pathSite && !NOT_SITE_IDS.has(pathSite) ? pathSite : null];
+  if (referenced.some(isOtherSite)) return 'This dashboard is pinned to another site';
+  if (req.method === 'POST' && (pathname === '/api/sites' || pathname === '/api/sites/bulk-import')) {
+    return 'This dashboard is pinned to one site; sites cannot be created here';
+  }
+  const isList = PINNED_LISTS.has(pathname) || pathname.startsWith('/api/cc/agents/');
+  if (req.method === 'GET' && isList && (!querySite || querySite === '__none__')) {
+    params.set('siteId', pin);
+    req.url = `${pathname}?${params.toString()}`;
+  }
+  return null;
+}
 
 /** Rejections are logged once per reason and value so a misconfiguration is visible without flooding. */
 const loggedRejections = new Set<string>();
@@ -150,6 +181,13 @@ export function createDashboardServer(): Server {
         logRejection('credential-less write without a JSON content type', `${req.method} ${pathname}`);
         res.writeHead(403, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'State-changing requests must send JSON (Content-Type: application/json)' }));
+        return;
+      }
+
+      const pinError = applySitePin(req, url, pathname);
+      if (pinError) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: pinError }));
         return;
       }
 

@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-const mocks = vi.hoisted(() => ({ setStatus: vi.fn() }));
+const mocks = vi.hoisted(() => ({ setStatus: vi.fn(), get: vi.fn() }));
 vi.mock('../../src/dashboard/services/drafts-store.js', async importOriginal => ({
-  ...(await importOriginal<object>()), draftsRepo: { setStatus: mocks.setStatus },
+  ...(await importOriginal<object>()), draftsRepo: { setStatus: mocks.setStatus, get: mocks.get },
 }));
 import { handleDraftsRoute } from '../../src/dashboard/routes/drafts.js';
 const ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const res = () => ({ setHeader: vi.fn(), writeHead: vi.fn(), end: vi.fn() }) as unknown as ServerResponse;
 const req = (headers: Record<string, string>) => ({ method: 'POST', url: `/api/drafts/${ID}/approve`, headers: { host: 'localhost:3737', ...headers }, on: vi.fn() }) as unknown as IncomingMessage;
-beforeEach(() => { vi.clearAllMocks(); mocks.setStatus.mockResolvedValue({ id: ID, status: 'approved' }); });
+// With a pinned site the route first loads the draft to check it belongs to that site (U2, S5).
+beforeEach(() => { vi.clearAllMocks(); mocks.setStatus.mockResolvedValue({ id: ID, status: 'approved' }); mocks.get.mockResolvedValue({ id: ID, siteId: ID, status: 'pending_review' }); });
 afterEach(() => vi.unstubAllEnvs());
 describe('S3 reviewedBy', () => {
   it.each(['approve', 'reject', 'revise', 'publish'])('reviewer role on %s', async action => {

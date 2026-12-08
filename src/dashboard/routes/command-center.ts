@@ -16,7 +16,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { sendJson, parseBody, getParams } from './route-helpers.js';
+import { sendJson, parseBody, getParams, pinnedSite } from './route-helpers.js';
 import { authenticateRequest } from '../auth.js';
 import { sitesStore, type Site } from '../services/sites-store.js';
 import { signalsRepo } from '../services/gsc-signals.js';
@@ -417,7 +417,7 @@ export async function handleCommandCenterRoute(
 
   // GET /api/cc/agents?siteId=X — agent summary (defaults to all sites if no siteId)
   if (pathname === '/api/cc/agents' && req.method === 'GET') {
-    const siteId = getParams(req).get('siteId') || undefined;
+    const siteId = getParams(req).get('siteId') || pinnedSite() || undefined;
     const signals = await signalsRepo.listOpen(siteId);
     sendJson(res, {
       siteId: siteId ?? null,
@@ -435,7 +435,7 @@ export async function handleCommandCenterRoute(
       sendJson(res, { error: 'Unknown agent id', knownAgents: Object.keys(AGENT_DEFS) }, 404);
       return true;
     }
-    const siteId = getParams(req).get('siteId') || undefined;
+    const siteId = getParams(req).get('siteId') || pinnedSite() || undefined;
     const signals = await signalsRepo.listOpen(siteId);
     sendJson(res, { siteId: siteId ?? null, agent: buildAgentDetail(agentId, signals) });
     return true;

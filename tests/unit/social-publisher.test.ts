@@ -77,8 +77,35 @@ beforeEach(() => {
   vi.stubEnv('R2_PUBLIC_BASE_URL', 'https://media.example.com');
   vi.stubEnv('META_ACCESS_TOKEN', USER_TOKEN);
   vi.stubEnv('META_APP_SECRET', APP_SECRET);
+  // Publishing requires a pinned site (S4 of odd/tasks/endpoint-hardening.md).
+  vi.stubEnv('SANDI_ADS_SITE_ID', siteA);
 });
 afterEach(() => vi.unstubAllEnvs());
+
+describe('social publisher — requires a pinned site (S4)', () => {
+  it.each([[''], ['   ']])('publishes nothing when SANDI_ADS_SITE_ID is %j and no fallback is set', async pin => {
+    vi.stubEnv('SANDI_ADS_SITE_ID', pin);
+    vi.stubEnv('WEBSITE_OPS_SITE_ID', '');
+    const p = await approved();
+    const deps = makeDeps();
+    await publisher.tick(deps);
+    expect(deps.meta.write).not.toHaveBeenCalled();
+    expect(deps.meta.pageToken).not.toHaveBeenCalled();
+    expect(row(p.id).status).toBe('approved');
+  });
+});
+
+describe('social publisher — pin details (S4)', () => {
+  it('warns once while unpinned', async () => {
+    publisher._resetPublisherWarningForTests();
+    vi.stubEnv('SANDI_ADS_SITE_ID', '');
+    vi.stubEnv('WEBSITE_OPS_SITE_ID', '');
+    const deps = makeDeps();
+    await publisher.tick(deps);
+    await publisher.tick(deps);
+    expect(m.log.warn.mock.calls.filter(c => String(c[0]).includes('idle'))).toHaveLength(1);
+  });
+});
 
 describe('social publisher — what gets published', () => {
   it.each(['draft', 'rejected', 'cancelled', 'late', 'failed', 'needs_review', 'published', 'publishing'])('never publishes a post in status %s', async (status) => {

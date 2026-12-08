@@ -72,9 +72,8 @@ class SwitchedOff extends Error {}
 class ClaimLost extends Error {}
 
 function publisherSiteId(): string | null {
-  const pinned = getPinnedSiteId();
-  if (pinned === undefined) return null;
-  const normalized = pinned.trim().toLowerCase();
+  const normalized = (getPinnedSiteId() ?? '').trim().toLowerCase();
+  if (normalized === '') return null;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(normalized)) {
     throw new Error('El cliente fijado del publicador no es válido.');
   }
@@ -84,7 +83,7 @@ function publisherSiteId(): string | null {
 async function assertCanSend(deps: PublisherDeps, post: SocialPost): Promise<void> {
   if (!deps.isEnabled()) throw new SwitchedOff();
   const pin = publisherSiteId();
-  if ((pin !== null && pin !== post.siteId) || (deps.hasLease && !(await deps.hasLease()))
+  if (pin === null || pin !== post.siteId || (deps.hasLease && !(await deps.hasLease()))
     || !(await deps.store.isPublishing(post))) throw new ClaimLost();
   if (!deps.isEnabled()) throw new SwitchedOff();
 }
@@ -148,9 +147,29 @@ export async function markLate(deps: PublisherDeps): Promise<number> {
   return rows.length;
 }
 
+let warnedUnpinned = false;
+
+/** Test hook: forget that the unpinned warning was already logged. */
+export function _resetPublisherWarningForTests(): void {
+  warnedUnpinned = false;
+}
+
+/**
+ * Publishing is an external write, so like every other one it requires a pinned site
+ * (SANDI_ADS_SITE_ID): without it nothing is claimed, and a warning is logged once.
+ */
 export async function claimNext(deps: PublisherDeps): Promise<SocialPost | null> {
   if (!deps.isEnabled()) return null;
-  return deps.store.claimNext(deps.now(), publisherSiteId());
+  const pin = publisherSiteId();
+  if (pin === null) {
+    if (!warnedUnpinned) {
+      warnedUnpinned = true;
+      log.warn('Social publisher idle: SANDI_ADS_SITE_ID is not set, so no post is published');
+    }
+    return null;
+  }
+  warnedUnpinned = false;
+  return deps.store.claimNext(deps.now(), pin);
 }
 
 async function finish(deps: PublisherDeps, post: SocialPost, status: 'published' | 'failed' | 'needs_review' | 'approved', lastError: string | null) {

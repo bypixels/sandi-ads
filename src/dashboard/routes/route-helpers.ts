@@ -14,6 +14,29 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { getPinnedSiteId } from '../auth.js';
+
+/** The site this dashboard is pinned to (lowercase), or null when unpinned. */
+export function pinnedSite(): string | null {
+  return getPinnedSiteId()?.trim().toLowerCase() || null;
+}
+
+/** One spelling per uuid: Postgres accepts hyphen-less and {braced} forms of the same id. */
+function canonicalSiteId(value: string): string {
+  return value.trim().toLowerCase().replace(/[{}-]/g, '');
+}
+
+/** True when a site is pinned and `siteId` names a different one (empty values are not a site). */
+export function isOtherSite(siteId: unknown): boolean {
+  const pin = pinnedSite();
+  return !!pin && typeof siteId === 'string' && siteId.trim() !== '' && canonicalSiteId(siteId) !== canonicalSiteId(pin);
+}
+
+/** A body siteId that is present but not a non-blank string (arrays, objects, numbers, blanks). */
+export function isMalformedSiteId(siteId: unknown): boolean {
+  if (siteId === undefined || siteId === null || siteId === '') return false;
+  return typeof siteId !== 'string' || siteId.trim() === '';
+}
 
 export const DEFAULT_MAX_BODY_SIZE = 1024 * 100; // 100KB
 

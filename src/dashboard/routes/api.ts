@@ -18,7 +18,7 @@ import { auditLog } from '../services/audit-log.js';
 import { streamSuggestions, isSuggestConfigured, type SuggestEvent } from '../services/dashboard-suggest.js';
 import { getMonitorHealth } from '../services/monitor-health.js';
 import { guardedExecute } from '../services/guarded-execution.js';
-import { sendJson, sendError, parseBody, getParams } from './route-helpers.js';
+import { sendJson, sendError, parseBody, getParams, pinnedSite } from './route-helpers.js';
 
 /**
  * Route API requests. Returns true if handled, false if not matched.
@@ -204,7 +204,10 @@ export async function handleApiRoute(
   // GET /api/audit?limit=N
   if (pathname === '/api/audit' && req.method === 'GET') {
     const limit = parseInt(getParams(req).get('limit') || '100', 10);
-    sendJson(res, { entries: await auditLog.readRecent(Math.min(Math.max(limit, 1), 1000)) });
+    const entries = await auditLog.readRecent(Math.min(Math.max(limit, 1), 1000));
+    const pin = pinnedSite();
+    // With a pinned site only that site's entries are shown (entries without a site are not its).
+    sendJson(res, { entries: pin ? entries.filter(e => (e as { siteId?: string }).siteId?.toLowerCase() === pin) : entries });
     return true;
   }
 

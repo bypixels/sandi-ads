@@ -23,13 +23,14 @@ Fix every finding of the read-only review of dashboard endpoints and tool caller
 | ID | Specs | Route | Risk | Status | Commit |
 |---|---|---|---|---|---|
 | U1 | S1-S3 | inline (worker unavailable, session approval); verify + native review | item 2 | done (verify PASS) | see git log |
-| U2 | S4-S5 | inline; verify + native review | item 2 | pending | |
+| U2 | S4-S5 | inline; verify + native review | item 2 | done (verify FAIL 5 gaps -> fixed -> S4/S5 PASS, 1 regression fixed) | see git log |
 | U3 | S6-S10 | inline; verify | none | pending | |
 | U4 | S11-S12 | inline; verify + native review | item 2 | pending | |
 
 ## Log
 
 - L1 (user, verbatim): "Revisa los callers y los endpoints del sistema"
+- L5 (evidence): U2 verifier round 1 FAIL: hyphen-less/braced uuid bypassed the path gate (Postgres casts them to the same uuid, confirmed read-only), /api/cc/agents and signals history/summary unscoped, ack of another site's signal, articleDraftId of another site. Fixed with canonical id comparison and per-route scoping; round 2: all fixed, one regression (unpinned /api/signals changed) fixed and pinned by tests. Conversations without a site are hidden while pinned; malformed siteId/articleDraftId answer 400.
 - L4 (evidence): U1 native review approved (review-e97666ad01b9d890). Follow-up: own host without port accepted on port 80, rejections logged once per reason/value, README default of DASHBOARD_AUTH_REQUIRED corrected (unset = key required; open dev mode only with exactly 'false' and no key, same rule as auth.ts), test for unset = closed.
 - L3 (evidence): U1 verifier PASS on a live loopback server (baseline: a text/plain cross-origin POST to /api/settings/credentials/clear answered 200 "All credentials cleared" with ACAO *; now 403). Applied advisories: malformed Host -> 400 (pre-existing crash), image/* only on /api/media, DASHBOARD_ALLOWED_HOSTS documented. Adopted the verifier's loopback and reviewer test files.
 - L2 (user, verbatim): "Resuelve todo" — in reply to the review report (F1 high in dev mode, F2-F3 medium, F4-F10 low).
